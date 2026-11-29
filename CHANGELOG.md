@@ -2,6 +2,14 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.40.2] - 2026-11-29
+
+### Changed
+
+- Revised user-facing frontdoors across `README.md`, `package.json`, `docs/README.md`, `docs/getting-started.md`, and `docs/feature-map.md` around three flagship workflows (Simplify & Show, BTW & Grill Me, Overthink & Advisor), with a higher-signal first-run example and npm-safe documentation links.
+- Aligned `/bro` slash-command description, featured command ordering, and `/bro help` (including Remember Me) with the same structure.
+- Refreshed `docs/images/social-preview.png`, `docs/images/bro-demo.gif`, and `docs/tapes/demo.tape` to reflect current Pi and Bro modals.
+
 ## [0.40.1] - 2026-11-29
 
 ### Fixed

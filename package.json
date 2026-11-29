@@ -1,6 +1,6 @@
 {
   "name": "pi-bro",
-  "version": "0.40.1",
+  "version": "0.40.2",
   "description": "A private sidekick for Pi: simplify replies and diagrams, think on the side, and get second opinions—without cluttering your agent's context.",
   "type": "module",
   "license": "MIT",
