@@ -1,33 +1,30 @@
 # Choose Bro by what you need
 
-These are **human intentions**, not modes. Run any feature directly. Bare `/bro` shows the saved explanation, or help if none exists, without a model call. Run `/simplify` inside to explain the latest completed assistant reply.
+Run any Bro workflow directly—there are no global modes to switch between. Bare `/bro` opens Simplify and shows the saved result (or help if empty) without making a model call.
 
-| I need to… | Feature | What will I get? |
+| I need to… | Workflow | What I get |
 | --- | --- | --- |
-| **Understand what already exists:** make sense of an answer, file, or discussion | Simplify (`/bro`) | A plain-language explanation or, with `/show` inside the same window, a diagram of the discussion |
-| Understand a repository | `/bro architecture` | Architecture docs and offline visualization |
-| **Explore what could exist:** ask a side question | `/bro btw` | A flexible private conversation |
-| Challenge a proposal or form a decision | `/bro grill-me` | Reasoned discussion and optional decision brief |
-| **Get advice on existing work:** review a code change | `/bro guided-review` | Saved findings and code evidence |
-| Reconsider settled work automatically | `/bro overthink` | One actionable private alert (with evidence) when something material merits attention |
-| Give the agent independent advice | `bro_advisor` (agent tool) | A second opinion returned to the agent |
-| **Guide the agent:** improve the next assignment | `/bro elevate` | Revised request to copy, edit, and submit |
-| Remember lasting personal facts/preferences | `/bro remember-me` | Approved memory available through the read-only `about_user` agent tool |
-| Set the advisor's priorities | `/bro advisor-steer` | Saved session steering |
-| Set shared answer style | `/bro preferences` | Persistent style preferences |
+| **Understand fast:** make sense of a reply, file, URL, or discussion | Simplify (`/bro`, `/bro simplify`) | A plain-language explanation or, with `/show` inside the same window, a diagram of recent turns |
+| Understand a repository's structure | `/bro architecture` | Source-backed Markdown docs, diagrams, and an offline HTML map in `docs/architecture/` |
+| **Think on the side:** ask a private side question | `/bro btw` | A private side conversation seeded with recent context |
+| Stress-test a proposal or form a decision | `/bro grill-me` | Focused one-question-at-a-time interview and optional decision brief |
+| **Catch blind spots:** get a quiet second look on settled work | `/bro overthink` | One actionable private alert with inspectable source evidence |
+| Give the agent an independent second opinion | `bro_advisor` (agent tool) | A fresh backend review returned to the agent as a tool result |
+| Review a GitHub PR | `/bro guided-review` | PR explanation, ranked findings with source evidence, and saved private questions |
+| **Guide the agent:** sharpen the next task | `/bro elevate` | Missing expert considerations and a revised request to copy, edit, and submit |
+| Remember lasting personal facts or rules | `/bro remember-me` | Approved memories readable by agents via the read-only `about_user` tool |
+| Shape the advisor's priorities | `/bro advisor-steer` | Saved session steering for `bro_advisor` |
+| Set shared answer style | `/bro preferences` | Persistent style preferences across Bro's human-facing workflows |
 
-`/bro config`, `/bro doctor`, and `/bro help` are support controls, not another intent state. BTW can serve any need; exploration is its primary role. Overthink uses the active Pi model for a second look; Advisor uses an independent backend.
+`/bro copy` is a model-free Markdown scratch editor for the last reply; `/bro config`, `/bro doctor`, and `/bro help` are setup and support controls. BTW can serve any need, with exploration as its primary role. Overthink uses the active Pi model; Advisor uses an independent backend.
 
-## Shared interactions, distinct workflows
+## Shared habits across workflows
 
-- **Copy is a shared text handoff, not a separate intent state.** Native Pi `/copy` copies immediately; `/bro copy` lets users edit and preview the last reply before copying. It never edits Pi's draft, submits a message or writes to GitHub. You decide where to paste and when to submit. BTW supports latest/all; Grill Me copies its latest reply or brief; Elevate copies a revised assignment; Guided Review copies findings. Retired `/insert` commands tell users to copy instead.
-- **Resume** restores feature-owned state where needed, not a shared chat engine. The latest Simplify result, BTW and Grill Me restore from private Pi session entries on reload, restart, resume and `/tree`; saved Guided Review, approved Remember Me and steering already have durable state.
-- **Clear / Reset / Delete** belong to each feature: BTW resets its thread; Grill Me starts a new interview; Guided Review deletes a specific saved review once cleanup ships; Remember Me deletes a named approved memory.
-- **Retry / Regenerate** repeats a step without silently losing prior accepted work. Guided Review's regenerate (same captured source) is not update revision (new source).
-- **Help / Close** share meanings, but a short viewer needs fewer controls than a review or interview.
+- **Copy, never auto-insert.** Native Pi `/copy` copies immediately; `/bro copy` lets you edit and preview the last reply before copying. Bro never edits your Pi draft, submits a message, or posts to GitHub—you decide where to paste and when to submit. BTW supports `/copy` and `/copy-all`; Grill Me copies its latest reply or brief; Elevate copies a revised task; Guided Review copies findings.
+- **Session resume.** Simplify's latest result, BTW, and Grill Me restore from private Pi session entries across reload, restart, resume, and `/tree`. Guided Review, Remember Me, and advisor steering persist in their own durable files.
+- **Clear / Reset / Delete.** Each workflow manages its own state: BTW resets its thread (`/clear`), Grill Me starts a new interview, Guided Review deletes a chosen saved review (`/bro guided-review delete`), and Remember Me deletes a named approved memory.
+- **Retry / Regenerate.** Reruns a step without silently discarding prior accepted work. In Guided Review, regenerating reuses the captured PR source, while updating fetches fresh PR source.
 
-Do not standardize away distinctive capabilities: Simplify source and modes, Show diagram opening, BTW permissions, Grill Me depth and consolidation, Elevate discovery/selection/rewrite, Guided Review evidence and revisions, Overthink automatic checks, and Remember Me approval/conflict resolution.
+## Privacy and context boundary
 
-## Trust and acceptance
-
-Private Bro work stays out of Pi's model context unless the human pastes and sends it. `bro_advisor` and `about_user` are intended agent-facing tool result channels, not manual Insert. Use existing Pi session entries or feature-owned stores for persistence. Never claim prompts alone enforce access limits. The human owner judges cohesion by a practical vibe-check, without a new scoring bureaucracy.
+Private Bro workflows stay out of Pi's model context unless you paste and send their output. Only `bro_advisor` and `about_user` return results directly to the main agent as tool outputs. See [Backends: access and retention](reference/data-and-permissions.md#backends-access-and-retention) for exact permissions—prompt instructions alone do not enforce access limits.

@@ -370,12 +370,12 @@ Quick reference. Full user guide: https://github.com/tranhoangnguyen03/pi-bro/bl
 
 ## Pick by need
 
-- **Understand what already exists:** Simplify for plain words or diagrams; Architecture for this repository.
-- **Explore what could exist:** BTW for side questions; Grill Me for decisions.
-- **Get advice on existing work:** Guided Review; Overthink for automatic second looks; agent-facing Advisor.
-- **Guide the agent:** Elevate for assignments; Remember Me for approved context (about_user); Advisor Steering for priorities.
+- **Understand fast:** Simplify (\`/bro\`) for plain words or \`/show\` diagrams; \`/bro architecture\` for repo docs.
+- **Think on the side:** \`/bro btw\` for private side questions; \`/bro grill-me\` for decision interviews.
+- **Catch blind spots:** \`/bro overthink\` for a quiet second look; \`bro_advisor\` for an agent second opinion; \`/bro guided-review\` for PRs.
+- **Guide the agent:** \`/bro elevate\` for sharper tasks; \`/bro remember-me\` for approved context (\`about_user\`); \`/bro advisor-steer\` for advisor priorities.
 
-These are needs, not modes. Copied text does not enter Pi until you paste and submit it.
+Run any workflow directly. Copied text does not enter Pi until you paste and submit it.
 
 ## Simplify: understand in words or diagrams
 
@@ -402,6 +402,10 @@ These are needs, not modes. Copied text does not enter Pi until you paste and su
 - \`/bro elevate [request]\` — improve a task before sending it. Ctrl+Shift+E uses the draft. Choose Messages/Full context; Space/Enter ticks findings; Tab focuses actions.
 - Enter adds a line; Ctrl+S or Ctrl+Enter discovers gaps. Use labelled buttons for actions.
 - Shares BTW settings; see docs/features/elevate.md.
+
+## Remember Me
+
+- \`/bro remember-me [thought]\` — privately clarify and approve short personal memories; nothing saves until \`/save\`. Agents read them via \`about_user\`. See docs/features/remember-me.md.
 
 ## Grill Me (experimental)
 

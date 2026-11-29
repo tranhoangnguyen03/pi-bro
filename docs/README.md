@@ -1,32 +1,31 @@
 # Pi-bro documentation
 
-Start with what you want to do. The [README](../README.md) explains the product, install, and privacy summary.
+Start with what you want to do. The [README](../README.md) gives the quick overview, install, and privacy summary.
 
-## I'm new
+## Start here
 
-- [Getting started](getting-started.md) — install, check your backend, and complete a working first example.
-- [Choose by your current need](feature-map.md) — four intent states, expected results, and handoff rules.
-- [Command lookup](reference/commands.md#commands) — find the right command.
+- [Getting started](getting-started.md) — install (or try with `pi -e`), verify setup, and run your first 3 workflows.
+- [Choose by your current need](feature-map.md) — pick the right Bro workflow by intent, with handoff and state rules.
+- [Command lookup](reference/commands.md#commands) — full command syntax.
 
-## I want to do something
+## Core workflows
 
-- [Edit, preview and copy Markdown](features/copy.md) — a model-free scratch editor for the last reply.
-- [Explain an agent answer or text](features/explain.md#explanation-modes) — plain-language explanations.
-- [Explain a local file](features/explain.md#explain-a-document) or [webpage](features/explain.md#explain-a-webpage).
-- [Visualize a conversation](features/show.md#bro-show) — Show diagrams.
-- [Document a repository's architecture](features/architecture.md) — create or refresh Markdown, diagrams and an offline HTML map.
-- [Ask a private side question](features/btw.md#bro-btw-side-conversation) — BTW.
-- [Remember personal context for agents](features/remember-me.md) — approved short memories, expandable background and the read-only `about_user` tool.
-- [Review work quietly with Overthink](features/overthink.md) — one actionable same-model second look with inspectable evidence and optional automatic checks.
-- [Get grilled on a decision](features/grill-me.md) — one question at a time in a private modal, then copy a decision brief.
-- [Improve a request before sending it](features/elevate.md) — Elevate: discover expert gaps, choose improvements, rewrite the task.
-- [Investigate a PR](features/guided-review.md) — Guided Review.
-- [Get an agent's second opinion](features/advisor.md#bro-advisor) — Advisor; review its permissions first.
+- **Understand fast:** [Simplify replies, text, files, or webpages](features/explain.md#explanation-modes) and [visualize recent turns with Show](features/show.md#bro-show).
+- **Think on the side:** [Ask a private side question (BTW)](features/btw.md#bro-btw-side-conversation) or [get grilled on a decision (Grill Me)](features/grill-me.md).
+- **Catch blind spots:** [Get a quiet second look (Overthink)](features/overthink.md) or [give your agent an independent second opinion (Advisor)](features/advisor.md#bro-advisor).
 
-## I need to set up or fix something
+## More workflows
 
-- [Choose backend, model and preferences](reference/settings.md#settings).
-- [Check your setup](reference/troubleshooting.md#check-your-setup) and [troubleshoot](reference/troubleshooting.md#troubleshooting-and-current-limits).
+- [Improve a task before sending it (Elevate)](features/elevate.md) — surface missing expert considerations and rewrite your assignment.
+- [Investigate a GitHub PR (Guided Review)](features/guided-review.md) — explanation, ranked findings with source evidence, and saved private questions.
+- [Document a repository's architecture](features/architecture.md) — source-backed Markdown, diagrams, and an offline HTML map under `docs/architecture/`.
+- [Remember personal context (Remember Me)](features/remember-me.md) — approved short memories with expandable background and the read-only `about_user` tool.
+- [Edit, preview, and copy Markdown](features/copy.md) — a model-free scratch editor for the last reply.
+
+## Setup, privacy, and troubleshooting
+
+- [Choose backend, model, and preferences](reference/settings.md#settings).
+- [Check your setup](reference/troubleshooting.md#check-your-setup) and [troubleshoot limits](reference/troubleshooting.md#troubleshooting-and-current-limits).
 - [See exactly what Bro sends and can access](reference/data-and-permissions.md#backends-access-and-retention) — backend permissions, retention, and [privacy](reference/data-and-permissions.md#privacy-and-safety).
 - [PiG compatibility](pig-compatibility.md) — experimental host support.
 

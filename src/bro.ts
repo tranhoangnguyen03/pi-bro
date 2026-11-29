@@ -83,7 +83,7 @@ const COMMANDS = [
 const KNOWN_ACTIONS = new Set(COMMANDS.map((command) => command.value));
 /** Top-level discovery lists Simplify once, not each source command. */
 export const FEATURED_BRO_COMMANDS = [
-	"simplify", "btw", "guided-review", "architecture", "elevate", "grill-me", "remember-me", "overthink", "config",
+	"simplify", "btw", "grill-me", "overthink", "guided-review", "elevate", "architecture", "remember-me", "config",
 ] as const;
 const FEATURED_COMMANDS = new Set<string>(FEATURED_BRO_COMMANDS);
 
@@ -138,7 +138,7 @@ export default async function bro(pi: ExtensionAPI) {
 	const overthink = registerOverthink(pi);
 
 	pi.registerCommand("bro", {
-		description: "Explain text, documents, and webpages; draw session turns; open a side conversation; configure Bro and the executor's advisor tool",
+		description: "Private sidekick: simplify replies & diagrams, side questions (btw/grill-me), second opinions (overthink/advisor), PR review, and more",
 		getArgumentCompletions: (prefix) => {
 			const normalized = prefix.trimStart().toLowerCase();
 			const nested = /^simplify\s+(\S*)$/.exec(normalized);

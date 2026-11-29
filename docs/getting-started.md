@@ -1,47 +1,51 @@
 # Getting started with Pi-bro
 
-Pi-bro helps you understand agent replies, ask side questions, and review work without filling your main Pi conversation.
+Pi-bro is a private sidekick for Pi: simplify replies and diagrams, think on the side, and get second opinions without filling your main Pi conversation.
 
-## 1. Install
+## 1. Install (or try without installing)
 
-You need **Pi** and Node.js 22.19.0 or later. Select a physical model in Pi to use Bro without another CLI. On first use, Bro saves that model as its default. If none is selected, Bro starts with the Agy preset; choose a backend in `/bro config`. See [requirements](../README.md#requirements).
+You need **Pi** (`>=1.3.0`) and Node.js `>=22.19.0`. If you already have an active physical model in Pi, Bro uses it automatically on first run—no extra CLI needed. Otherwise, choose a backend in `/bro config`. See [requirements](../README.md#requirements).
 
 ```sh
 pi install npm:pi-bro
 ```
 
-Restart Pi (or run `/reload`). Then run:
+To try Bro for one session without installing it, run `pi -e npm:pi-bro`.
+
+After installing, restart Pi (or run `/reload`) and verify your setup:
 
 ```text
 /bro doctor
 ```
 
-**Expected:** A diagnostic view shows your selected backend, model, and any setup problems. This check does not prove that a live provider request will succeed. If it fails, [check your setup](reference/troubleshooting.md#check-your-setup).
+**Expected:** A diagnostic view shows your selected backend, model, and any setup problems. This check runs offline and does not prove a live provider request will succeed. If it reports an issue, [check your setup](reference/troubleshooting.md#check-your-setup).
 
 ## 2. Get your first result
 
-Copy this complete command into Pi:
+Paste this complete command into Pi:
 
 ```text
-/bro simplify text A request limit means a service allows only a certain number of calls in a given time.
+/bro simplify text TypeScript narrows a variable only inside the synchronous control-flow graph, so mutating a closed-over binding inside a callback does not update its inferred type outside the closure.
 ```
 
-**Expected:** A Bro window opens and explains the sentence in simpler words. The exact answer depends on the backend. Use the arrow keys to scroll, **C** to copy, or **Esc** to close. Bro doesn't insert this result into your main agent's context.
+**Expected:** Bro opens a private window and rewrites that explanation in plain English. Use the arrow keys to scroll, **M** to switch detail level (`brief` / `balanced` / `faithful`), **C** to copy, or **Esc** to close. Nothing is added to your main agent's conversation.
 
-This step makes a **real model call**, which may use your backend account's quota or incur charges.
+This step makes a **real model call**, which may use your provider quota or incur charges.
 
-## 3. Try the next useful command
+## 3. Try the core workflows
 
-| I want to… | Command |
+| Goal | Command |
 | --- | --- |
-| Understand the last agent answer | Open `/bro`, then run `/simplify` inside |
-| Ask a side question | `/bro btw What is a race condition?` |
-| Visualize what we discussed | `/bro simplify show` (after at least one user turn) |
-| Explain a local file | `/bro simplify file docs/my-report.md` (**replace with an existing path**) |
-| Explain an actual public webpage | `/bro simplify url https://your-public-page.example` (**replace with a real URL**) |
+| Explain the last agent reply | Open `/bro`, then run `/simplify` inside |
+| Diagram recent conversation turns | Open `/bro`, then run `/show` (after at least one turn) |
+| Ask a private side question | `/bro btw What is the smallest fix for that closure issue?` |
+| Get grilled on a decision | `/bro grill-me Should we split this service now or keep it in-process?` |
+| Get a private second look | `/bro overthink` (press **Ctrl+R** to run a check now) |
+| Explain a local file | `/bro simplify file path/to/file.md` (**replace with an existing path**) |
+| Explain a public webpage | `/bro simplify url https://your-public-page.example` (**replace with a real URL**) |
 
-See the [docs home](README.md) for detailed workflows.
+Explore the rest of Bro in the [docs home](README.md) or [feature map](feature-map.md).
 
 ## Data and access before you use Bro at work
 
-Bro sends your selected text and some context to the backend CLI and model provider you configure. BTW and the advisor have different access rules; some modes can read or change local files. The Pi backend runs in-process but still sends the prompt to whichever Pi model provider you select. Read [What leaves your machine](../README.md#what-leaves-your-machine) and the [backend access matrix](reference/data-and-permissions.md#backends-access-and-retention) before using private data. A model prompt saying 'do not access' is not a security boundary.
+Bro sends your selected text and context to the backend and model provider you configure. BTW (in full-permission mode), Grill Me (`/access full`), and the Advisor have workspace access; the in-process Pi backend reuses your Pi provider credentials. Read [What leaves your machine](../README.md#what-leaves-your-machine) and the [backend access matrix](reference/data-and-permissions.md#backends-access-and-retention) before using private data. A prompt instruction saying "do not edit" is not a security boundary.
