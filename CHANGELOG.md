@@ -2,6 +2,17 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.40.0] - 2026-11-29
+
+### Highlights
+
+- Agy model discovery now groups any model name returned by `agy models` dynamically across `low`, `medium`, `high`, `xhigh`, and `max` efforts, and adds an **Agy · custom model ID…** fallback in `/bro config`.
+- Codex model discovery now loads live choices from `$CODEX_HOME/models_cache.json` (default `~/.codex/models_cache.json`, omitting hidden entries) instead of hard-coded model names, adds `max` effort support, and keeps **Codex · custom model ID…** as fallback.
+
+### Breaking
+
+- Removed Grok and Muse backend support (`src/backends/grok.ts`, `src/backends/muse.ts`). Supported backends are now **Agy, Claude, Codex, and Pi**. If an existing `bro-settings.json` still references `grok` or `muse`, execution fails clearly while `/bro config` recovers in memory so you can pick a replacement backend and save.
+
 ## [0.39.0] - 2026-11-28
 
 ### Highlights

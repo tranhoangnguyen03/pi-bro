@@ -33,7 +33,7 @@ test('backend selection is fingerprinted, rejects unknown backends and honors pr
  assert.equal('callId' in generatorSettings({...row,callId:'evil'}),false);
  assert.throws(()=>prepare('x',{backend:'typo',model:'test',effort:'low',timeoutMs:50}));
  await assert.rejects(generateReader(row,'hello',new AbortController().signal,'typo'));
- for(const backend of ['agy','claude','codex','muse']){
+ for(const backend of ['agy','claude','codex']){
   const c=new AbortController();c.abort();
   assert.equal((await generateReader(row,'hello',c.signal,backend)).outcome,'cancelled',backend);
  }

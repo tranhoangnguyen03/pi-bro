@@ -6,7 +6,7 @@ import { after } from "node:test";
 
 const directory = mkdtempSync(join(tmpdir(), "bro-cli-guard-"));
 const originalPath = process.env.PATH;
-for (const cli of ["agy", "claude", "grok", "codex", "muse"]) {
+for (const cli of ["agy", "claude", "codex"]) {
 	writeFileSync(join(directory, cli), "#!/bin/sh\necho 'Unexpected backend invocation blocked by offline tests' >&2\nexit 97\n", { mode: 0o755 });
 }
 process.env.PATH = `${directory}:${originalPath ?? ""}`;

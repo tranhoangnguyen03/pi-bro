@@ -37,7 +37,7 @@ Production code lives in `src/` and is published as TypeScript source (no build 
 - **`util.ts`** — shared leaf utility helpers (`isRecord`, `errorMessage`, `withDoctor`, etc.).
 - **`backend.ts`** — the execution entry point for features and diagnostics. It validates
   requests, selects the adapter and deadline, and cancels and awaits active runs on shutdown.
-- **`backends/`** — one adapter each for Agy, Claude Code, Grok, Codex, Muse and Pi. Each owns
+- **`backends/`** — one adapter each for Agy, Claude Code, Codex and Pi. Each owns
   its invocation, progress protocol and continuation. `contract.ts` holds their shared request
   and outcome types; `cli-process.ts` owns CLI lifecycle, stdout framing and process-group cleanup.
   Feature behavior (retries, UI, settings) stays outside this layer.
@@ -129,7 +129,7 @@ Saved settings are version 2: a shared `default` selection plus optional
 `overrides` for `explain`, `show`, `btw`, `advisor`, and `review`. Every selection is an
 atomic `{ backend, model, effort }` — an override replaces the whole
 selection, never merges fields, and stays pinned until reset to Default.
-Backends are `agy`, `claude`, `grok`, `codex`, `muse`, and the in-process `pi`.
+Backends are `agy`, `claude`, `codex`, and the in-process `pi`.
 Legacy flat files (root `model`/`effort`, no backend) still parse and mean
 Agy; reads never rewrite the file.
 
@@ -158,7 +158,7 @@ marked explicitly when messages or message text are removed within a turn.
 
 BTW's active thread is bound to a backend and an access mode (conversation-only / full permission, toggled by `/mode`). Completed state is written to private Pi session entries and restored per branch; native backend continuation itself may need reseeding after restart.
 
-- Claude, Grok, Codex, and Muse resume the same native session across
+- Claude and Codex resume the same native session across
   `/mode` switches (all run in the workspace).
 - Agy conversation-only runs in a temporary directory and full permission in
   the workspace, so an access change drops the Agy conversation ID. The next
@@ -200,7 +200,7 @@ acquisition uses `renderFrame` with `REVIEW_ACQUIRE_OVERLAY` (centered 70% width
   relationships.
 - No silent fallback between backends, models, or efforts; surface the
   backend's own error.
-- Describe access truthfully per backend. A prompt instruction (Grok) is not
+- Describe access truthfully per backend. A prompt instruction is not
   enforcement, and the advisor's "advise, don't edit" is behavioral.
 - Cancellation or a host deadline never produces a late success.
   CLI-reported errors remain invocation failures; they are not inferred
@@ -227,12 +227,12 @@ acquisition uses `renderFrame` with `REVIEW_ACQUIRE_OVERLAY` (centered 70% width
 Normal journey: open PR → read/investigate → close. Automatic persistence supports this; Copy finding and regeneration are optional. Do not add a mandatory notes/approval/publication lifecycle.
 
 - PR key is host/repository numeric identity/PR number, not head SHA. URL/number opening checks metadata, then restores an existing capture; picker resume does not fetch. Do not silently replace source with a newer revision.
-- Capture resolves GitHub compare merge-base before depth-1 fetch, runs outside the active tree, pins merge-base/head Git objects and reads display evidence from blobs with `GIT_NO_REPLACE_OBJECTS=1`. Diff mapping fails visibly on inventory mismatch. Type-change adjacent sections remain grouped; binary/directory blobs are not displayed as text. Recovery directories are preserved rather than purged. No full-history fallback or lazy blob fetching; Claude and Muse get no Git/shell access, while Codex/Grok/Agy review gets sandboxed shell (see the review rule below). Fetch timeout 600 seconds, other commands 120 seconds.
+- Capture resolves GitHub compare merge-base before depth-1 fetch, runs outside the active tree, pins merge-base/head Git objects and reads display evidence from blobs with `GIT_NO_REPLACE_OBJECTS=1`. Diff mapping fails visibly on inventory mismatch. Type-change adjacent sections remain grouped; binary/directory blobs are not displayed as text. Recovery directories are preserved rather than purged. No full-history fallback or lazy blob fetching; Claude and Pi get no Git/shell access, while Codex/Agy review gets sandboxed shell (see the review rule below). Fetch timeout 600 seconds, other commands 120 seconds.
 - One current `guide` has app-generated topic/finding IDs. `replaceGuide` retains compact original context only for sent questions/nonempty drafts. Only the current schema is accepted; prototype guideVersions/missing-ui records fail unchanged. Development records were backed up/normalized once before removal.
 - `ReviewView` holds destination, screen, row, drafts and offsets; optional return point/topic scope are validated convenience state. Back preserves the real origin. List rows are clamped after membership changes. Wheel scrolling does not alter keyboard focus or list selection.
 - Controller debounce/serial write queue saves atomic snapshots; close aborts/awaits execution and flushes before exiting. Save failures retain the modal/in-memory work. Do not claim Saved on a failed write.
-- `execute({feature:'review',access:'restricted',cwd:capturedCheckout,...})` runs on every backend but always without bypass flags. Claude uses strict file-only tools (`--restricted` Read/Grep/Glob, dontAsk, no MCP); Muse disables write/shell/web without trusting workspace rules. Codex (`--sandbox read-only --ephemeral`) and Grok (`--sandbox read-only --permission-mode dontAsk`) inspect the captured checkout under a read-only sandbox; Agy's `--sandbox` restricts terminal commands but still permits in-project writes. All three run shell commands, share `backendDeadlineMs` (610 s for review), and are disclosed through `reviewBackendNotice` in the UI and doctor. Displayed evidence comes from pinned Git blobs, not the working tree, so sandboxed writes cannot rewrite it. Review rejects native continuation and reconstructs context from records. It disables persistence where supported; it must not change BTW session semantics. No automatic paid retry/fallback.
-- Shell-free means the backend has no shell tool (Claude, Muse, and Pi review); it is not a claim about Codex/Grok/Agy. Never add a bypass flag to review. Captured text remains a prompt-injection/model-quality risk. Source ranges are validated, but inspected paths, conclusions, reported access errors and execution remain model-reported. Preserve the non-fatal advisory in doctor (no `✗`).
+- `execute({feature:'review',access:'restricted',cwd:capturedCheckout,...})` runs on every backend but always without bypass flags. Claude uses strict file-only tools (`--restricted` Read/Grep/Glob, dontAsk, no MCP). Codex (`--sandbox read-only --ephemeral`) inspects the captured checkout under a read-only sandbox; Agy's `--sandbox` restricts terminal commands but still permits in-project writes. Both run shell commands, share `backendDeadlineMs` (610 s for review), and are disclosed through `reviewBackendNotice` in the UI and doctor. Displayed evidence comes from pinned Git blobs, not the working tree, so sandboxed writes cannot rewrite it. Review rejects native continuation and reconstructs context from records. It disables persistence where supported; it must not change BTW session semantics. No automatic paid retry/fallback.
+- Shell-free means the backend has no shell tool (Claude and Pi review); it is not a claim about Codex/Agy. Never add a bypass flag to review. Captured text remains a prompt-injection/model-quality risk. Source ranges are validated, but inspected paths, conclusions, reported access errors and execution remain model-reported. Preserve the non-fatal advisory in doctor (no `✗`).
 - Fresh guide calls omit prior guide/discussion; question calls include current guide, original target context and latest 12 relevant nonfailed turns. First 100,000 diff characters are seeded with disclosure. Preferences are included; main-session context is not.
 - Copy delegates to Pi's clipboard helper and reports errors. It does not insert into the editor, mutate code or publish; clipboard retention is outside Bro.
 - One active writer per target in-process; no cross-process locking/sync guarantee. Explicit deletion is user-triggered, confirmed, and protected by the controller's existing `activeReviews` lock. The Overview action settles outstanding saves before removing local data, then closes without re-saving. The shared resume/delete picker reads saved records; direct delete PR lookup is offline, and ambiguous numbers require a full URL. `deleteReview` validates the 64-hex ID and removes only matching JSON and captured source. Never delete data automatically.
@@ -276,7 +276,7 @@ Extension tests and helpers live in `test/`; benchmark tests stay in `benchmark/
 Review tests: `review.test.ts` (capture/schema/prompts), `review-modal.test.mjs` (rendering, captured/unresolved evidence), `review-ux.test.mjs` (navigation and visible save recovery), `review-session.test.mjs` and `review-regeneration.test.mjs` (fake-CLI controller/save/recovery), `review-versions.test.mjs` (current schema and rejected prototype schemas), and `review-doctor.test.mjs` (review-only backend selection). Adapter tests keep BTW/native-session behavior separate from stateless review. Add regressions to the existing owner; do not create another generic harness.
 
 `npm test` never calls a real model: `backend.test.ts`, `claude.test.ts`,
-`grok.test.ts`, `codex.test.ts`, and `muse.test.ts` run fake CLIs; `settings.test.ts` and `prompt.test.ts` cover
+`codex.test.ts` runs fake CLIs; `settings.test.ts` and `prompt.test.ts` cover
 pure helpers; `helpers.test.mjs` contains sequential modal/advisor checks and Pi SDK
 integration checks formerly embedded in the shell suite. `test-build.mjs` isolates test files' scratch data, while Node loads the shipped TypeScript source directly with `--experimental-transform-types`. No test-file-specific compilation is needed.
 `test/smoke-test.sh` drives Pi offline over RPC with a fake `agy`.

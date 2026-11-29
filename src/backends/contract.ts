@@ -4,25 +4,22 @@ import type { createAgentSession } from "@earendil-works/pi-coding-agent";
 export type BackendFeature = "explain" | "show" | "btw" | "advisor" | "review";
 export type BackendAccess = "restricted" | "workspace-full";
 
-export type AgySelection = { model: string; effort?: "low" | "medium" | "high" };
+export const AGY_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
+export type AgySelection = { model: string; effort?: (typeof AGY_EFFORTS)[number] };
 export const CLAUDE_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
-export const GROK_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
-export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh"] as const;
-export const MUSE_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
+export const CODEX_EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 export const PI_EFFORTS = ["minimal", "low", "medium", "high", "xhigh", "max"] as const;
 export type BackendSelection =
 	| ({ backend?: "agy" } & AgySelection)
 	| { backend: "claude"; model: string; effort?: (typeof CLAUDE_EFFORTS)[number] }
-	| { backend: "grok"; model: string; effort?: (typeof GROK_EFFORTS)[number] }
 	| { backend: "codex"; model: string; effort?: (typeof CODEX_EFFORTS)[number] }
-	| { backend: "muse"; model: string; effort?: (typeof MUSE_EFFORTS)[number] }
 	| { backend: "pi"; model: string; effort?: (typeof PI_EFFORTS)[number] };
 export type BackendContinuation = { id: string };
 export type BackendProgress = { kind: "text"; text: string } | { kind: "activity"; label: string; timestamp: number; tool?: string };
 export type BackendOnProgress = (progress: BackendProgress) => void;
 
 /** BTW reports a tool name/type, not a command, argument, or assistant message.
- * All six adapters use this extraction before events cross into the UI. */
+ * All four adapters use this extraction before events cross into the UI. */
 export function btwToolName(value: unknown): string | undefined {
 	if (typeof value !== "string") return undefined;
 	// Restrict to the initial identifier. Agy may supply "Read /path" (or

@@ -3,7 +3,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { withDoctor } from "../util.ts";
 import { finishCliAttempt, startCliAttempt, stoppedCliOutcome } from "./cli-process.ts";
-import { btwToolName, type AgySelection, type BackendOnProgress, type BackendOutcome, type BackendRequest } from "./contract.ts";
+import { AGY_EFFORTS, btwToolName, type AgySelection, type BackendOnProgress, type BackendOutcome, type BackendRequest } from "./contract.ts";
 
 export function agyFailureMessage(action: string, result: { code: number; killed: boolean; stderr: string }): string {
 	if (result.killed) return `Agy timed out while trying to ${action}. Run \`/bro doctor\` for setup help.`;
@@ -12,11 +12,11 @@ export function agyFailureMessage(action: string, result: { code: number; killed
 	return `Agy could not ${action}. Make sure Agy is installed and signed in, then run \`/bro doctor\`.`;
 }
 
-// Strips a "-low/-medium/-high" suffix from a stored model id and separates it back into a plain
+// Strips an effort suffix from a stored model id and separates it back into a plain
 // Agy `--model`/`--effort` pair; a "default" effort omits --effort entirely (Agy's own default).
-export function agySelection(pair: { model: string; effort: "default" | "low" | "medium" | "high" }): AgySelection {
+export function agySelection(pair: { model: string; effort: "default" | (typeof AGY_EFFORTS)[number] }): AgySelection {
 	if (pair.effort === "default") return { model: pair.model };
-	const suffix = (["low", "medium", "high"] as const).find((effort) => pair.model.endsWith(`-${effort}`));
+	const suffix = AGY_EFFORTS.find((effort) => pair.model.endsWith(`-${effort}`));
 	return {
 		model: suffix ? pair.model.slice(0, -suffix.length - 1) : pair.model,
 		effort: pair.effort,

@@ -48,7 +48,7 @@ setInterval(() => {
 }, 30_000);
 `);
   await chmod(agy, 0o755);
-  for (const name of ["claude", "grok", "codex", "muse"]) {
+  for (const name of ["claude", "codex"]) {
     const blocked = join(bin, name);
     await writeFile(blocked, "#!/bin/sh\necho Unexpected real provider call >&2\nexit 97\n");
     await chmod(blocked, 0o755);

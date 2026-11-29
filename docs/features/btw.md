@@ -19,9 +19,7 @@ asked in.
   back. The conversation is kept across switches. How conversation-only is
   enforced depends on the backend — see
   [Backends: access and retention](../reference/data-and-permissions.md#backends-access-and-retention).
-  **Conversation-only does not mean a hard sandbox on every backend:** Grok
-  relies on an instruction; Codex and Muse can retain some read, shell, or
-  network abilities under their own restricted settings. Do not send secrets
+  **Conversation-only does not mean a hard sandbox on every backend:** Codex can retain some read, shell, or network abilities under its read-only sandbox, and Agy's sandbox does not guarantee zero writes. Do not send secrets
   on the assumption that the model cannot access anything else.
 - Every new or cleared thread is seeded with up to the last 8 turns of
   main-session user/assistant conversation text (40,000 characters max, with a

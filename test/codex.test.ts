@@ -510,7 +510,7 @@ test("unsupported codex combinations and pre-abort fail before spawn", async () 
 			{ backend: "codex", model: "" },
 			new AbortController().signal,
 		),
-		{ status: "failure", message: "Unsupported Codex selection: check the model and effort (low, medium, high or xhigh)." },
+		{ status: "failure", message: "Unsupported Codex selection: check the model and effort (low, medium, high, xhigh or max)." },
 	);
  assert.equal(existsSync(join(binDir, "args.txt")), false);
  });

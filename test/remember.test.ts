@@ -125,8 +125,6 @@ test("Remember Me describes every existing restricted backend without an allowli
     codex: /read-only sandbox/,
     claude: /disabled tools/,
     pi: /configured physical Pi model/,
-    muse: /write and shell actions disabled/,
-    grok: /sandbox off and permissions bypassed/,
   };
   for (const [backend, match] of Object.entries(notices)) {
     assert.match(rememberBackendNotice(backend), match, backend);

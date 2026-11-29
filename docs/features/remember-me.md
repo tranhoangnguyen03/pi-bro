@@ -68,8 +68,6 @@ Remember Me uses **the backend and model selected for BTW**. Every valid BTW bac
 | Codex | `--sandbox read-only`, ephemeral execution and temporary working directory; read-only sandbox, **not** no-tools. |
 | Claude | CLI tools disabled with `--tools ""`, strict empty MCP config, temporary working directory, no session persistence. |
 | Pi | Fresh SDK session with no tools, extensions, skills, or project context files, using the **selected configured physical model**. |
-| Muse | Write and shell disabled, approvals disabled, temporary working directory. Do not infer that all other abilities are disabled. |
-| Grok | A restricted **prompt request**, but CLI sandbox off and permissions bypassed; it is **not** a technical tool/write boundary. |
 
 The modal shows a backend-specific notice before sending data. Bro's `/save` gate controls **only writes to its approved memory store**. It does not prevent any action that the selected backend's own permissions might allow. See [execution configuration](../reference/settings.md) for backend details.
 

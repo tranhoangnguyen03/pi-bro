@@ -7,7 +7,7 @@ import { bro, doctor } from "./test-build.mjs";
 test("doctor probes each backend selected only by the review capability", async () => {
 	const directory = process.env.PI_CODING_AGENT_DIR;
 	await mkdir(directory, { recursive: true });
-	for (const backend of ["agy", "claude", "grok", "codex", "muse"]) {
+	for (const backend of ["agy", "claude", "codex"]) {
 		const other = backend === "agy" ? "claude" : "agy";
 		await writeFile(
 			join(directory, "bro-settings.json"),
@@ -34,18 +34,14 @@ test("doctor probes each backend selected only by the review capability", async 
 		);
 		assert.deepEqual(new Set(calls.map(({ command }) => command)), new Set([backend, other]),
 			"Doctor must probe selected backends only, never unrelated installed CLIs");
-		if (["grok", "muse"].includes(backend)) {
-			assert.ok(report.includes(`**${backend === "grok" ? "Grok" : "Muse"} auth:** unverified`),
-				"a version probe must not be presented as authentication");
-		} else if (["claude", "codex"].includes(backend)) {
+		if (["claude", "codex"].includes(backend)) {
 			assert.ok(calls.some(({ command, args }) => command === backend &&
 				args.includes(backend === "claude" ? "auth" : "login")),
 				"a backend with an auth status API must probe it explicitly");
 		}
-		assert.doesNotMatch(report, /needs a Claude or Muse override/);
-		if (["claude", "muse"].includes(backend)) {
+		if (backend === "claude") {
 			// File-only backends get no advisory at all: not the shell-sandbox wording, not a review line.
-			assert.doesNotMatch(report, /sandboxed shell|Guided Review on (claude|muse)/);
+			assert.doesNotMatch(report, /sandboxed shell|Guided Review on claude/);
 		} else {
 			// The advisory names the backend actually selected, so a wrong-backend regression fails here.
 			assert.match(report, new RegExp(`Guided Review on ${backend} uses sandboxed shell`));
@@ -56,7 +52,7 @@ test("doctor probes each backend selected only by the review capability", async 
 test("sandboxed review backend is informational and does not make a healthy installation fail", async () => {
 	const directory = process.env.PI_CODING_AGENT_DIR;
 	await mkdir(directory, { recursive: true });
-	for (const backend of ["agy", "grok", "codex"]) {
+	for (const backend of ["agy", "codex"]) {
 		await writeFile(
 			join(directory, "bro-settings.json"),
 			JSON.stringify({ version: 2, default: { backend, model: "test", effort: "default" } }),

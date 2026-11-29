@@ -57,18 +57,15 @@ export function configFeatureAccessNote(settings: BroSettings, feature: "btw" | 
     const notes: Record<typeof backend,string> = {
       agy:"Agy's conversation-only path uses a temporary directory and sandboxed shell; the sandbox is not a no-write guarantee.",
       claude:"Claude disables tools in conversation-only mode.",
-      grok:"Grok's conversation-only limit is prompt guidance only: its sandbox stays off and permissions are bypassed.",
       codex:"Codex allows workspace reads and sandboxed commands under its read-only sandbox; it is not tool-free.",
-      muse:"Muse disables shell, write and approvals in conversation-only mode, but other tools can remain available.",
       pi:"Pi's conversation-only session has no tools, extensions or context files.",
     };
     return "BTW: /mode in the BTW modal toggles conversation-only and full workspace access; full mode bypasses backend permission checks. "+notes[backend];
   }
   const existing=reviewBackendNotice(backend);
   if(existing)return existing;
-  const strict: Record<"claude"|"muse"|"pi",string>={
+  const strict: Record<"claude"|"pi",string>={
     claude:"Claude uses Read/Grep/Glob file-inspection tools only in the captured checkout; no shell.",
-    muse:"Muse disables shell, writes and web access in the captured checkout; reads remain available.",
     pi:"Pi permits only read/grep/find/ls in the captured checkout; no shell or workspace writes.",
   };
   return "Guided Review: "+strict[backend as keyof typeof strict]+

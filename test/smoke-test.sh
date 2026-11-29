@@ -8,7 +8,7 @@ test_dir=$(mktemp -d)
 export TMPDIR="$test_dir"
 # Block every real backend even if routing regresses outside an explicit fake.
 mkdir "$test_dir/guard-bin"
-for cli in agy claude grok codex muse; do
+for cli in agy claude codex; do
 	printf '#!/bin/sh\necho "Unexpected backend invocation blocked by smoke tests" >&2\nexit 97\n' > "$test_dir/guard-bin/$cli"
 	chmod +x "$test_dir/guard-bin/$cli"
 done

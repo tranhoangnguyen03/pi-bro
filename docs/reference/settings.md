@@ -65,7 +65,7 @@ Settings live in this user-editable file, created when the extension loads
   "showTurns": 1,
   "overrides": {
     "explain": { "backend": "claude", "model": "sonnet", "effort": "medium" },
-    "advisor": { "backend": "grok", "model": "grok-4.7", "effort": "high" },
+    "advisor": { "backend": "codex", "model": "gpt-6.1-sol", "effort": "high" },
     "review": { "backend": "pi", "model": "anthropic/claude-sonnet-4-5", "effort": "high" }
   }
 }
@@ -78,10 +78,12 @@ Bro reads the file again before each request, so manual edits apply next time. I
   happens to match it; select **Default** in `/bro config` to inherit again.
   Omitted overrides inherit `default`.
 - `effort` must be one the backend offers (`default` omits it and lets the
-  model decide). Agy selections are normalized against Agy's installed model
-  catalog. Claude, Grok, Codex, and Muse accept seeded or custom model IDs; a model/effort
-  combination the account does not support fails with the backend's own error
-  instead of silently falling back. **Pi** selections are a `"<provider>/<id>"` pair
+  model decide). Agy models come live from `agy models` (with a custom model ID
+  fallback). Codex models come live from Codex's local `models_cache.json`
+  (respecting `CODEX_HOME`, with a custom model ID fallback). Claude accepts its
+  `sonnet`/`opus` aliases or any explicit model ID; a model/effort combination
+  the account does not support fails with the backend's own error instead of
+  silently falling back. **Pi** selections are a `"<provider>/<id>"` pair
   from your Pi model catalog, chosen from your configured scoped models
   (`enabledModels`, falling back to every model with configured credentials).
   Explicit Pi efforts are clamped to the model's supported reasoning levels; the

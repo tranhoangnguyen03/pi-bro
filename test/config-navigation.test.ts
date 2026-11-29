@@ -38,9 +38,7 @@ test("BTW and Guided Review disclosures track each selected backend without new 
   const cases=[
     {backend:"agy",btw:/sandbox.*not a no-write guarantee/,review:/writes allowed/},
     {backend:"claude",btw:/disables tools/,review:/Read\/Grep\/Glob.*no shell/},
-    {backend:"grok",btw:/sandbox stays off and permissions are bypassed/,review:/read-only sandbox/},
     {backend:"codex",btw:/read-only sandbox.*not tool-free/,review:/read-only sandbox/},
-    {backend:"muse",btw:/disables shell, write and approvals/,review:/disables shell, writes and web/},
     {backend:"pi",btw:/no tools, extensions or context files/,review:/read\/grep\/find\/ls.*no shell/},
   ] as const;
   for(const x of cases){
