@@ -413,11 +413,11 @@ await t.test("A rejected save must restore the last saved state, show a visible 
 });
 
 await t.test("A model unknown to the catalog must never look \"fixed\" (healthy); it must say \"unavailable\".", async (t) => {
-	// A model unknown to the catalog must never look "fixed" (healthy); it must say "unavailable".
+	// A custom/unlisted Agy model shows its stored effort (never "fixed") so effort cycling works.
 	const unavailableSettings = { model: "no-such-model", effort: "high", mode: "balanced", showTurns: 1, overrides: {} };
 	const { text: unavailableText } = driveConfigModal(unavailableSettings, configFamilies, async () => {});
 	assert.match(unavailableText(), /Default model\s+no-such-model/);
-	assert.match(unavailableText(), /Default effort\s+unavailable/, "an unrecognized model must not display as if it were a healthy fixed-effort model");
+	assert.match(unavailableText(), /Default effort\s+high/);
 	assert.doesNotMatch(unavailableText(), /Default effort\s+fixed/);
 
 	// A fixed-effort model paired with a stray non-"default" effort (e.g. hand-edited settings) is

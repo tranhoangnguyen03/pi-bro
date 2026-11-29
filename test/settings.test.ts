@@ -661,6 +661,51 @@ test("codex settings round-trip, whole capability override, and rejects removed 
 	assert.equal(recovered.settings.showTurns, 3);
 	assert.equal(recovered.settings.overrides.review, undefined);
 	assert.deepEqual(recovered.settings.overrides.explain, { backend: "claude", model: "sonnet", effort: "medium" });
+
+	// Flat root retired backend also recovers cleanly for /bro config.
+	const flatRecovered = bro.recoverRetiredBackendSettings({ backend: "grok", model: "grok-4.7", effort: "high" });
+	assert.ok(flatRecovered);
+	assert.deepEqual(flatRecovered.retired, ["grok"]);
+
+	// Entering an explicit Agy variant preserves its effort when canonicalizing to the family ID.
+	const neonFamilies = bro.parseAgyModels("gemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)");
+	assert.deepEqual(
+		applyModelChange({ backend: "claude", model: "sonnet", effort: "high" }, "gemini-4-neon-xhigh", neonFamilies),
+		{ model: "gemini-4-neon", effort: "xhigh" },
+	);
+});
+
+test("custom Agy effort cycles through all AGY_EFFORTS and live codexModels render in config modal", async () => {
+	const { initTheme } = await import("@earendil-works/pi-coding-agent");
+	initTheme();
+	const saved: any[] = [];
+	const modal = bro.createConfigModal(
+		parseBroSettings({ version: 2, default: { backend: "agy", model: "gemini-4-carbon", effort: "default" } }),
+		[],
+		async (s: unknown) => { saved.push(s); },
+		[],
+		"defaults",
+		[{ value: "gpt-6.1-sol", label: "GPT-6.1-Sol" }],
+	)({ requestRender() {} }, { fg: (_: string, s: string) => s, bold: (s: string) => s }, {}, () => {});
+
+	// Move to Default effort and cycle twice: default -> low -> medium.
+	modal.handleInput("\u001b[B");
+	modal.handleInput("\r");
+	modal.handleInput("\r");
+	await new Promise((r) => setTimeout(r, 0));
+	assert.equal(saved.at(-1)?.effort, "medium");
+
+	// Move back to Default model -> Codex -> first live cached model ("GPT-6.1-Sol").
+	modal.handleInput("\u001b[A");
+	modal.handleInput("\r");
+	modal.handleInput("\u001b[B"); // Claude
+	modal.handleInput("\u001b[B"); // Codex
+	modal.handleInput("\r");
+	assert.match(modal.render(100).join("\n"), /GPT-6\.1-Sol/);
+	modal.handleInput("\r");
+	await new Promise((r) => setTimeout(r, 0));
+	assert.equal(saved.at(-1)?.backend, "codex");
+	assert.equal(saved.at(-1)?.model, "gpt-6.1-sol");
 });
 
 for (const backend of ["agy", "claude", "codex", "pi"] as const) {

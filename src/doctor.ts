@@ -577,7 +577,7 @@ export async function showBroConfigModal(ctx: ExtensionCommandContext, pi: Exten
 		// Even invalid settings must not prevent access to Doctor. The placeholder is navigation-only:
 		// every editable page re-reads the actual settings and refuses to edit on failure.
 		let current: BroSettings;
-		try { current = await readSettings(); }
+		try { current = (await readSettingsForConfig()).settings; }
 		catch (error) {
 			ctx.ui.notify("Settings unavailable: "+errorMessage(error)+". Global > Doctor can diagnose.", "warning");
 			current = { backend:"agy",model:"(unavailable)",effort:"default",mode:"balanced",showTurns:1,overrides:{} };

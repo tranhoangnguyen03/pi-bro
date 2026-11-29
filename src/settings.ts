@@ -222,9 +222,11 @@ export function toPiModelChoices(
 	return choices;
 }
 
+const AGY_EFFORT_HELP = '"default", "low", "medium", "high", "xhigh", or "max"';
+
 export function parseModelEffortPair(value: unknown, context: string): ModelEffortPair {
 	if (!isRecord(value) || typeof value.model !== "string" || !value.model.trim()) {
-		throw new Error(`${context} must contain a model and effort set to "default", "low", "medium", or "high".`);
+		throw new Error(`${context} must contain a model and effort set to ${AGY_EFFORT_HELP}.`);
 	}
 	const backend = value.backend === undefined ? undefined : parseBackend(value.backend, context);
 	if (backend && backend in EXTERNAL_BACKENDS) {
@@ -235,7 +237,7 @@ export function parseModelEffortPair(value: unknown, context: string): ModelEffo
 		return { backend, model: value.model.trim(), effort: value.effort };
 	}
 	if (!isAgyEffort(value.effort)) {
-		throw new Error(`${context} must contain a model and effort set to "default", "low", "medium", or "high".`);
+		throw new Error(`${context} must contain a model and effort set to ${AGY_EFFORT_HELP}.`);
 	}
 	const pair: ModelEffortPair = { model: value.model.trim(), effort: value.effort };
 	if (backend !== undefined) pair.backend = backend;
@@ -255,7 +257,7 @@ export function parseOverrides(value: unknown): Partial<Record<Capability, Model
 
 export function parseBroSettings(value: unknown): BroSettings {
 	if (!isRecord(value)) {
-		throw new Error('Settings must contain a model and effort set to "default", "low", "medium", or "high".');
+		throw new Error(`Settings must contain a model and effort set to ${AGY_EFFORT_HELP}.`);
 	}
 	// v2 disk shape: { version: 2, default: { backend, model, effort }, mode, showTurns, overrides }.
 	// Reads never rewrite: a legacy flat file keeps parsing into backend-less (Agy) settings.
@@ -304,6 +306,12 @@ export function applyModelChange(
 			model: trimmed,
 			effort: isCurrentAgy && isAgyEffort(currentPair.effort) ? currentPair.effort : "default",
 		};
+	}
+
+	// If the user explicitly entered a variant ID (e.g. "gemini-neon-xhigh"), honor its effort.
+	const explicitVariant = family.variants.find((variant) => variant.id === newValue && variant.effort !== undefined);
+	if (explicitVariant?.effort) {
+		return { model: family.id, effort: explicitVariant.effort };
 	}
 
 	// Resolve current pair first so variant suffixes (e.g. gemini-a-high) resolve to their canonical effort
@@ -444,7 +452,7 @@ export function effortDisplay(resolved: { pair: ModelEffortPair; family?: AgyMod
 		const meta = EXTERNAL_BACKENDS[backend as ExternalBackend];
 		return meta.isEffort(resolved.pair.effort) ? resolved.pair.effort : `${resolved.pair.effort} (unsupported)`;
 	}
-	if (!resolved.family) return "unavailable";
+	if (!resolved.family) return isAgyEffort(resolved.pair.effort) ? resolved.pair.effort : `${resolved.pair.effort} (unsupported)`;
 	const fixed = !resolved.family.efforts.length;
 	const valid = fixed ? resolved.pair.effort === "default" : resolved.family.efforts.includes(resolved.pair.effort as AgyEffort);
 	if (!valid) return `${resolved.pair.effort} (unsupported)`;
@@ -505,13 +513,19 @@ export function recoverRetiredBackendSettings(value: unknown): { settings: BroSe
 	if (!isRecord(value) || (value.version !== undefined && value.version !== 2)) return undefined;
 	const retired = new Set<string>();
 	const clone: Record<string, unknown> = { ...value };
-	if (isRecord(value.default) && typeof value.default.backend === "string" && RETIRED_BACKENDS.has(value.default.backend)) {
-		retired.add(value.default.backend);
+	const fallbackDefault = () => {
 		const host = getPiHostContext();
 		const active = host?.model;
-		clone.default = active && piPhysicalModel(host?.modelRegistry, active.provider, active.id)
+		return active && piPhysicalModel(host?.modelRegistry, active.provider, active.id)
 			? { backend: "pi", model: piModelValue(active.provider, active.id), effort: "default" }
 			: { backend: "agy", model: "gemini-3.7-flash", effort: "low" };
+	};
+	if (isRecord(value.default) && typeof value.default.backend === "string" && RETIRED_BACKENDS.has(value.default.backend)) {
+		retired.add(value.default.backend);
+		clone.default = fallbackDefault();
+	} else if (value.default === undefined && typeof value.backend === "string" && RETIRED_BACKENDS.has(value.backend)) {
+		retired.add(value.backend);
+		Object.assign(clone, fallbackDefault());
 	}
 	if (isRecord(value.overrides)) {
 		const nextOverrides: Record<string, unknown> = {};
