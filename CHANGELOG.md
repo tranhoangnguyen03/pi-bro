@@ -2,6 +2,13 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.40.1] - 2026-11-29
+
+### Fixed
+
+- `/bro doctor` now accepts custom Agy models absent from `agy models` (such as Neon or Carbon) with an informational note instead of failing them as unavailable, while continuing to fail unsupported efforts on cataloged models.
+- `/bro doctor` now reports Codex's live `models_cache.json` catalog status when Codex is in use, and updates the Preferences summary to list all features that use `bro-preferences.md`.
+
 ## [0.40.0] - 2026-11-29
 
 ### Highlights

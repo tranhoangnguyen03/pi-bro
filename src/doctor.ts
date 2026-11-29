@@ -341,7 +341,7 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 
 	try {
 		const preferences = await readPreferences();
-		pass("Preferences", preferences ? `${preferences.length.toLocaleString("en-US")} characters · used by explain, show, btw` : "none — /bro preferences to add some");
+		pass("Preferences", preferences ? `${preferences.length.toLocaleString("en-US")} characters · used by Simplify, BTW, Elevate, Grill Me, Guided Review, and Overthink (not Advisor)` : "none — /bro preferences to add some");
 	} catch (error) {
 		fail("Preferences", error);
 	}
@@ -405,6 +405,19 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 			if (signal.aborted) throw error;
 			fail(`${label} auth`, error);
 		}
+		if (backend === "codex") {
+			try {
+				const codexModels = await listCodexModels();
+				pass(
+					"Codex model catalog",
+					codexModels.length
+						? `${codexModels.length} model${codexModels.length === 1 ? "" : "s"} cached in models_cache.json`
+						: "none cached — custom model IDs still work",
+				);
+			} catch (error) {
+				fail("Codex model catalog", error);
+			}
+		}
 	}
 
 	// Pi is in-process: validate the host-selected physical model without a
@@ -447,7 +460,8 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 		} else if (models) {
 			const current = resolveCatalogSettings(settings, models);
 			if (!current.family) {
-				fail("Selected model", `\`${settings.model}\` is unavailable. Run \`/bro config\` to choose another.`);
+				pass("Selected model", `agy \`${settings.model}\` (custom — not in \`agy models\` catalog)`);
+				pass("Reasoning effort", settings.effort === "default" ? "built into the selected model" : settings.effort);
 			} else {
 				pass("Selected model", `agy \`${current.family.id}\``);
 				const effort = current.settings.effort;
@@ -517,7 +531,11 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 			}
 			const resolved = resolveCapabilitySettings(settings, capability, models);
 			if (!resolved.family) {
-				fail(label, `\`${resolved.pair.model}\` is unavailable. Run \`/bro config\` to fix this override.`);
+				passCapability(
+					override
+						? `override agy \`${resolved.pair.model}\`${resolved.pair.effort === "default" ? "" : ` (${resolved.pair.effort})`} · custom — not in \`agy models\` catalog`
+						: "using the shared default",
+				);
 				continue;
 			}
 			const effortOk = !resolved.family.efforts.length
