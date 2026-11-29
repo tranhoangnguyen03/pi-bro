@@ -323,3 +323,61 @@ test("Pi picker distinguishes unscoped models from an explicitly empty host scop
 		await rm(settingsPath, { force: true });
 	}
 });
+
+test("doctor passes custom Agy models absent from agy models and reports Codex models_cache.json status", async () => {
+	const directory = process.env.PI_CODING_AGENT_DIR;
+	await mkdir(directory, { recursive: true });
+	const codexHome = await mkdtemp(join(directory, "codex-home-"));
+	const prevCodexHome = process.env.CODEX_HOME;
+	process.env.CODEX_HOME = codexHome;
+	try {
+		await writeFile(
+			join(directory, "bro-settings.json"),
+			JSON.stringify({
+				version: 2,
+				default: { backend: "agy", model: "gemini-4-neon", effort: "high" },
+				overrides: {
+					advisor: { backend: "agy", model: "gemini-4-carbon", effort: "xhigh" },
+					review: { backend: "codex", model: "gpt-6.1-sol", effort: "high" },
+				},
+			}),
+		);
+		await writeFile(
+			join(codexHome, "models_cache.json"),
+			JSON.stringify({ models: [{ slug: "gpt-6.1-sol", display_name: "GPT-6.1-Sol", visibility: "list" }] }),
+		);
+		const pi = {
+			getAllTools: () => [],
+			getActiveTools: () => [],
+			exec: async (_command, args) => ({
+				code: 0,
+				killed: false,
+				stderr: "",
+				stdout:
+					args[0] === "models"
+						? "gemini-4-hydrogen-high\tGemini 4 Hydrogen (High)"
+						: args.includes("/usage")
+							? JSON.stringify({ status: "SUCCESS", response: "Fixture\tRequests\t100" })
+							: args[0] === "login"
+								? "Logged in"
+								: "1.5.20",
+			}),
+		};
+		const report = await bro.doctorReport(pi, { sessionManager: { getBranch: () => [] } }, new AbortController().signal);
+		assert.match(report, /Bro is ready\./);
+		assert.doesNotMatch(report, /✗/);
+		assert.match(report, /Selected model:\*\* agy `gemini-4-neon` \(custom — not in `agy models` catalog\)/);
+		assert.match(report, /Advisor:\*\* override agy `gemini-4-carbon` \(xhigh\) · custom — not in `agy models` catalog/);
+		assert.match(report, /Codex model catalog:\*\* 1 model cached in models_cache\.json/);
+
+		// Malformed Codex cache fails Doctor visibly instead of hiding it.
+		await writeFile(join(codexHome, "models_cache.json"), "{bad json");
+		const brokenReport = await bro.doctorReport(pi, { sessionManager: { getBranch: () => [] } }, new AbortController().signal);
+		assert.match(brokenReport, /✗ \*\*Codex model catalog:\*\*/);
+		assert.match(brokenReport, /Bro needs attention\./);
+	} finally {
+		if (prevCodexHome === undefined) delete process.env.CODEX_HOME;
+		else process.env.CODEX_HOME = prevCodexHome;
+		await rm(codexHome, { recursive: true, force: true });
+	}
+});
