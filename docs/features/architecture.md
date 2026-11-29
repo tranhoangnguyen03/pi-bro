@@ -26,7 +26,7 @@ After a successful run, **O** opens the generated HTML using Bro's existing brow
 
 Bro copies non-ignored, readable project files into a temporary working directory. It skips symlinks, obvious credential files, binaries and very large files. Existing architecture docs get priority in the snapshot budget. Bro separately records existing documentation hashes, including omitted assets and large generated HTML, so omission does not look like a concurrent new file. The displayed inventory and omitted-file list help the model avoid inventing what it could not inspect.
 
-The selected backend inspects that **temporary source copy**. Claude, Muse and Pi use file-only inspection; Codex and Grok can run shell in read-only sandboxes; **Agy may write inside the temporary copy**. The temporary copy is not an operating-system sandbox; a CLI's broader local or network access is controlled by that CLI, not Bro.
+The selected backend inspects that **temporary source copy**. Claude and Pi use file-only inspection; Codex can run shell in a read-only sandbox; **Agy may write inside the temporary copy**. The temporary copy is not an operating-system sandbox; a CLI's broader local or network access is controlled by that CLI, not Bro.
 
 The model only returns a JSON **proposal**. Bro validates paths, graph links, source references and generated HTML, then writes the resulting files under `docs/architecture/`. Markdown link checks ignore code examples and do not parse Mermaid as Markdown. Legitimate links to omitted images, PDFs and other files resolve against the original repo without copying their bytes into model context. References to temporary support files and symlink escapes are refused.
 

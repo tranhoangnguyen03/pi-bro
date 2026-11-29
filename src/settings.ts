@@ -4,28 +4,25 @@ import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "n
 import { join } from "node:path";
 import {
 	type BackendSelection,
+	AGY_EFFORTS,
 	agySelection,
 	CLAUDE_EFFORTS,
 	getPiHostContext,
-	GROK_EFFORTS,
 	CODEX_EFFORTS,
-	MUSE_EFFORTS,
 	PI_EFFORTS,
 	piPhysicalModel,
 } from "./backend.ts";
 import { type BroMode, DEFAULT_BRO_MODE, MAX_PREFERENCES_CHARS, parseBroMode } from "./prompt.ts";
 import { errorMessage, isRecord } from "./util.ts";
 
-export const EFFORTS = ["default", "low", "medium", "high"] as const;
-export const BACKENDS = ["agy", "claude", "grok", "codex", "muse", "pi"] as const;
+export const EFFORTS = ["default", ...AGY_EFFORTS] as const;
+export const BACKENDS = ["agy", "claude", "codex", "pi"] as const;
 export type BackendName = (typeof BACKENDS)[number];
 export type BroEffort = "default" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
-export type AgyEffort = Exclude<BroEffort, "default" | "minimal" | "xhigh" | "max">;
+export type AgyEffort = (typeof AGY_EFFORTS)[number];
 export type ClaudeEffort = (typeof CLAUDE_EFFORTS)[number];
-export { GROK_EFFORTS, CODEX_EFFORTS, MUSE_EFFORTS, PI_EFFORTS };
-export type GrokEffort = (typeof GROK_EFFORTS)[number];
+export { AGY_EFFORTS, CODEX_EFFORTS, PI_EFFORTS };
 export type CodexEffort = (typeof CODEX_EFFORTS)[number];
-export type MuseEffort = (typeof MUSE_EFFORTS)[number];
 export type PiEffort = (typeof PI_EFFORTS)[number];
 
 export const CAPABILITIES = ["explain", "show", "btw", "advisor", "review"] as const;
@@ -53,20 +50,10 @@ export const CLAUDE_MODELS = [
 	{ id: "opus", label: "Claude Opus" },
 ] as const;
 
-export const GROK_MODELS = [
-	{ id: "grok-4.7", label: "Grok 4.7" },
-	{ id: "grok-4.7-build-fast", label: "Grok 4.7 Build Fast" },
-] as const;
-
-export const CODEX_MODELS = [
-	{ id: "gpt-5.5", label: "GPT-5.5" },
-	{ id: "gpt-5.4", label: "GPT-5.4" },
-] as const;
-
-export const MUSE_MODELS = [
-	{ id: "muse-spark-1.3-contributor", label: "Muse Spark 1.3 Contributor" },
-	{ id: "muse-spark-1.3", label: "Muse Spark 1.3" },
-] as const;
+export type CodexModelChoice = {
+	value: string;
+	label: string;
+};
 
 export type AgyModelFamily = {
 	id: string;
@@ -79,7 +66,7 @@ export const DEFAULT_SHOW_TURNS = 1;
 
 export function parseBackend(value: unknown, context: string): BackendName {
 	if (typeof value !== "string" || !BACKENDS.some((backend) => backend === value)) {
-		throw new Error(`${context} backend must be "agy", "claude", "grok", "codex", "muse", or "pi".`);
+		throw new Error(`${context} backend must be "agy", "claude", "codex", or "pi".`);
 	}
 	return value as BackendName;
 }
@@ -92,16 +79,8 @@ export function isClaudeEffort(effort: unknown): effort is ClaudeEffort | "defau
 	return effort === "default" || CLAUDE_EFFORTS.some((item) => item === effort);
 }
 
-export function isGrokEffort(effort: unknown): effort is GrokEffort | "default" {
-	return effort === "default" || GROK_EFFORTS.some((item) => item === effort);
-}
-
 export function isCodexEffort(effort: unknown): effort is CodexEffort | "default" {
 	return effort === "default" || CODEX_EFFORTS.some((item) => item === effort);
-}
-
-export function isMuseEffort(effort: unknown): effort is MuseEffort | "default" {
-	return effort === "default" || MUSE_EFFORTS.some((item) => item === effort);
 }
 
 // The in-process Pi backend accepts the whole BroEffort range; createAgentSession clamps it to
@@ -119,27 +98,11 @@ export function resolveClaudeModel(input: string): string {
 	return alias ? alias.id : trimmed;
 }
 
-// Grok seeds resolve to themselves; any other non-empty string passes through
-// untouched as an explicit user-entered model ID (installed `grok models` confirms).
-export function resolveGrokModel(input: string): string {
-	const trimmed = input.trim();
-	if (!trimmed) throw new Error("Grok model must be a non-empty model ID (grok-4.7, grok-4.7-build-fast, or an explicit model ID).");
-	return trimmed;
-}
-
-// Codex seeds resolve to themselves; any other non-empty string passes through
-// untouched as an explicit user-entered model ID.
+// Codex models are discovered live from Codex's local models_cache.json, and any
+// non-empty string passes through untouched as an explicit model ID.
 export function resolveCodexModel(input: string): string {
 	const trimmed = input.trim();
-	if (!trimmed) throw new Error("Codex model must be a non-empty model ID (gpt-5.5, gpt-5.4, or an explicit model ID).");
-	return trimmed;
-}
-
-// Muse seeds resolve to themselves; any other non-empty string passes through
-// untouched as an explicit user-entered model ID.
-export function resolveMuseModel(input: string): string {
-	const trimmed = input.trim();
-	if (!trimmed) throw new Error("Muse model must be a non-empty model ID (muse-spark-1.3-contributor, muse-spark-1.3, or an explicit model ID).");
+	if (!trimmed) throw new Error("Codex model must be a non-empty model ID.");
 	return trimmed;
 }
 
@@ -154,7 +117,7 @@ export function resolvePiModel(input: string): string {
 	return trimmed;
 }
 
-export type ExternalBackend = "claude" | "grok" | "codex" | "muse" | "pi";
+export type ExternalBackend = "claude" | "codex" | "pi";
 
 export interface ExternalBackendMeta {
 	readonly name: ExternalBackend;
@@ -180,35 +143,15 @@ export const EXTERNAL_BACKENDS: Record<ExternalBackend, ExternalBackendMeta> = {
 		isEffort: isClaudeEffort,
 		resolveModel: resolveClaudeModel,
 	},
-	grok: {
-		name: "grok",
-		label: "Grok",
-		prefix: "grok:",
-		efforts: GROK_EFFORTS,
-		models: GROK_MODELS,
-		effortHelp: '"default", "low", "medium", "high", or "xhigh"',
-		isEffort: isGrokEffort,
-		resolveModel: resolveGrokModel,
-	},
 	codex: {
 		name: "codex",
 		label: "Codex",
 		prefix: "codex:",
 		efforts: CODEX_EFFORTS,
-		models: CODEX_MODELS,
-		effortHelp: '"default", "low", "medium", "high", or "xhigh"',
+		models: [],
+		effortHelp: '"default", "low", "medium", "high", "xhigh", or "max"',
 		isEffort: isCodexEffort,
 		resolveModel: resolveCodexModel,
-	},
-	muse: {
-		name: "muse",
-		label: "Muse",
-		prefix: "muse:",
-		efforts: MUSE_EFFORTS,
-		models: MUSE_MODELS,
-		effortHelp: '"default", "minimal", "low", "medium", "high", "xhigh", or "max"',
-		isEffort: isMuseEffort,
-		resolveModel: resolveMuseModel,
 	},
 	// Pi models are addressed by "<provider>/<id>" and resolved live from the host registry,
 	// so there are no fixed seed models and no prefix form. The `pi:` prefix is only the transport
@@ -279,9 +222,11 @@ export function toPiModelChoices(
 	return choices;
 }
 
+const AGY_EFFORT_HELP = '"default", "low", "medium", "high", "xhigh", or "max"';
+
 export function parseModelEffortPair(value: unknown, context: string): ModelEffortPair {
 	if (!isRecord(value) || typeof value.model !== "string" || !value.model.trim()) {
-		throw new Error(`${context} must contain a model and effort set to "default", "low", "medium", or "high".`);
+		throw new Error(`${context} must contain a model and effort set to ${AGY_EFFORT_HELP}.`);
 	}
 	const backend = value.backend === undefined ? undefined : parseBackend(value.backend, context);
 	if (backend && backend in EXTERNAL_BACKENDS) {
@@ -292,7 +237,7 @@ export function parseModelEffortPair(value: unknown, context: string): ModelEffo
 		return { backend, model: value.model.trim(), effort: value.effort };
 	}
 	if (!isAgyEffort(value.effort)) {
-		throw new Error(`${context} must contain a model and effort set to "default", "low", "medium", or "high".`);
+		throw new Error(`${context} must contain a model and effort set to ${AGY_EFFORT_HELP}.`);
 	}
 	const pair: ModelEffortPair = { model: value.model.trim(), effort: value.effort };
 	if (backend !== undefined) pair.backend = backend;
@@ -312,7 +257,7 @@ export function parseOverrides(value: unknown): Partial<Record<Capability, Model
 
 export function parseBroSettings(value: unknown): BroSettings {
 	if (!isRecord(value)) {
-		throw new Error('Settings must contain a model and effort set to "default", "low", "medium", or "high".');
+		throw new Error(`Settings must contain a model and effort set to ${AGY_EFFORT_HELP}.`);
 	}
 	// v2 disk shape: { version: 2, default: { backend, model, effort }, mode, showTurns, overrides }.
 	// Reads never rewrite: a legacy flat file keeps parsing into backend-less (Agy) settings.
@@ -353,11 +298,24 @@ export function applyModelChange(
 	}
 
 	const family = families.find((item) => item.id === newValue || item.variants.some((variant) => variant.id === newValue));
-	if (!family) return undefined;
+	const isCurrentAgy = (currentPair.backend ?? "agy") === "agy";
+	if (!family) {
+		const trimmed = newValue.trim();
+		if (!trimmed) return undefined;
+		return {
+			model: trimmed,
+			effort: isCurrentAgy && isAgyEffort(currentPair.effort) ? currentPair.effort : "default",
+		};
+	}
+
+	// If the user explicitly entered a variant ID (e.g. "gemini-neon-xhigh"), honor its effort.
+	const explicitVariant = family.variants.find((variant) => variant.id === newValue && variant.effort !== undefined);
+	if (explicitVariant?.effort) {
+		return { model: family.id, effort: explicitVariant.effort };
+	}
 
 	// Resolve current pair first so variant suffixes (e.g. gemini-a-high) resolve to their canonical effort
 	const resolved = resolveModelEffort(currentPair, families as AgyModelFamily[]);
-	const isCurrentAgy = (currentPair.backend ?? "agy") === "agy";
 	const effectiveEffort = (isCurrentAgy && resolved.family) ? resolved.pair.effort : currentPair.effort;
 
 	const keepCurrent = isCurrentAgy && (
@@ -425,7 +383,7 @@ export function resolveModelEffort(
 	pair: ModelEffortPair,
 	families: AgyModelFamily[],
 ): { pair: ModelEffortPair; family?: AgyModelFamily } {
-	// Claude/Grok/Codex/Muse selections never resolve through the Agy catalog; they pass through untouched.
+	// Claude/Codex/Pi selections never resolve through the Agy catalog; they pass through untouched.
 	if (pair.backend && pair.backend !== "agy") return { pair };
 	const family = families.find((item) => item.id === pair.model || item.variants.some((variant) => variant.id === pair.model));
 	if (!family) return { pair };
@@ -448,7 +406,7 @@ export function capabilityBackend(settings: BroSettings, capability: Capability)
 }
 
 // Routes one capability's whole pair to its backend execution selection. Agy keeps the
-// existing model/effort split; Claude/Grok/Codex/Muse carry the model plus an optional effort
+// existing model/effort split; Claude/Codex/Pi carry the model plus an optional effort
 // ("default" means the CLI's own default and is omitted). Throws for an effort the
 // resolved backend does not support instead of silently sending a mismatched pair.
 export function selectionForCapability(settings: BroSettings, capability: Capability): BackendSelection {
@@ -494,7 +452,7 @@ export function effortDisplay(resolved: { pair: ModelEffortPair; family?: AgyMod
 		const meta = EXTERNAL_BACKENDS[backend as ExternalBackend];
 		return meta.isEffort(resolved.pair.effort) ? resolved.pair.effort : `${resolved.pair.effort} (unsupported)`;
 	}
-	if (!resolved.family) return "unavailable";
+	if (!resolved.family) return isAgyEffort(resolved.pair.effort) ? resolved.pair.effort : `${resolved.pair.effort} (unsupported)`;
 	const fixed = !resolved.family.efforts.length;
 	const valid = fixed ? resolved.pair.effort === "default" : resolved.family.efforts.includes(resolved.pair.effort as AgyEffort);
 	if (!valid) return `${resolved.pair.effort} (unsupported)`;
@@ -540,6 +498,65 @@ export async function readSettings(): Promise<BroSettings> {
 	} catch (error) {
 		if (error instanceof SyntaxError) throw new Error(`${settingsFile()} is not valid JSON.`);
 		if (error instanceof Error) throw new Error(`${settingsFile()}: ${error.message}`);
+		throw error;
+	}
+}
+
+const RETIRED_BACKENDS = new Set(["grok", "muse"]);
+
+/**
+ * In-memory recovery for `/bro config` only when `bro-settings.json` still names
+ * a retired backend (`grok` or `muse`). Never rewrites disk and never relaxes
+ * `readSettings()` for execution.
+ */
+export function recoverRetiredBackendSettings(value: unknown): { settings: BroSettings; retired: string[] } | undefined {
+	if (!isRecord(value) || (value.version !== undefined && value.version !== 2)) return undefined;
+	const retired = new Set<string>();
+	const clone: Record<string, unknown> = { ...value };
+	const fallbackDefault = () => {
+		const host = getPiHostContext();
+		const active = host?.model;
+		return active && piPhysicalModel(host?.modelRegistry, active.provider, active.id)
+			? { backend: "pi", model: piModelValue(active.provider, active.id), effort: "default" }
+			: { backend: "agy", model: "gemini-3.7-flash", effort: "low" };
+	};
+	if (isRecord(value.default) && typeof value.default.backend === "string" && RETIRED_BACKENDS.has(value.default.backend)) {
+		retired.add(value.default.backend);
+		clone.default = fallbackDefault();
+	} else if (value.default === undefined && typeof value.backend === "string" && RETIRED_BACKENDS.has(value.backend)) {
+		retired.add(value.backend);
+		Object.assign(clone, fallbackDefault());
+	}
+	if (isRecord(value.overrides)) {
+		const nextOverrides: Record<string, unknown> = {};
+		for (const [cap, pair] of Object.entries(value.overrides)) {
+			if (isRecord(pair) && typeof pair.backend === "string" && RETIRED_BACKENDS.has(pair.backend)) {
+				retired.add(pair.backend);
+				continue;
+			}
+			nextOverrides[cap] = pair;
+		}
+		clone.overrides = nextOverrides;
+	}
+	if (!retired.size) return undefined;
+	return { settings: parseBroSettings(clone), retired: [...retired] };
+}
+
+export async function readSettingsForConfig(): Promise<{ settings: BroSettings; notice?: string }> {
+	try {
+		return { settings: await readSettings() };
+	} catch (error) {
+		try {
+			const raw = JSON.parse(await readFile(settingsFile(), "utf8")) as unknown;
+			const recovered = recoverRetiredBackendSettings(raw);
+			if (recovered) {
+				const names = recovered.retired.join(" and ");
+				return {
+					settings: recovered.settings,
+					notice: `Removed retired backend (${names}) from config view — pick a replacement and save.`,
+				};
+			}
+		} catch { /* Fall through to the original settings error. */ }
 		throw error;
 	}
 }

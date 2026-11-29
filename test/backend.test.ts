@@ -105,22 +105,20 @@ test("shared text throttle keeps the latest update and releases pending callback
 
 test("review backend notice recommends file-only inspection only for shell-capable sandboxes", () => {
 	assert.equal(reviewBackendNotice("claude"), undefined);
-	assert.equal(reviewBackendNotice("muse"), undefined);
 	// Pi's Guided Review runs with read/grep/find/ls only: no shell, so no shell advisory.
 	assert.equal(reviewBackendNotice("pi"), undefined);
-	for (const backend of ["agy", "grok", "codex"] as const) {
+	for (const backend of ["agy", "codex"] as const) {
 		const notice = reviewBackendNotice(backend)!;
 		assert.ok(notice.trim(), backend);
 		assert.match(notice, /sandboxed shell/);
 		assert.match(notice, /not strict file-only inspection/);
-		assert.match(notice, /Claude, Muse, or Pi is recommended for untrusted PRs/);
+		assert.match(notice, /Claude or Pi is recommended for untrusted PRs/);
 		assert.doesNotMatch(notice, /[\x00-\x1f\x7f]/);
 	}
 	// Agy's sandbox only restricts terminal commands; it must not be sold as read-only.
 	assert.match(reviewBackendNotice("agy")!, /project writes allowed/);
 	assert.doesNotMatch(reviewBackendNotice("agy")!, /read-only sandbox/);
-	for (const backend of ["codex", "grok"] as const)
-		assert.match(reviewBackendNotice(backend)!, /read-only sandbox/);
+	assert.match(reviewBackendNotice("codex")!, /read-only sandbox/);
 });
 
 test("review and advisor get the 610-second deadline; explain/show stay short", () => {
@@ -270,7 +268,7 @@ test("every backend receives the feature deadline chosen by execute", async (t) 
 	for (const feature of ["explain", "review", "advisor"] as const) {
 		const expected = feature === "explain" ? 125_000 : 610_000;
 		const request = piRequest(feature);
-		for (const backend of ["agy", "claude", "grok", "codex", "muse", "pi"] as const) {
+		for (const backend of ["agy", "claude", "codex", "pi"] as const) {
 			delays.length = 0;
 			if (backend === "pi") {
 				await runPi(request, fakeSession({ text: "done" }));
@@ -419,37 +417,6 @@ test("pi review refuses to load the captured checkout's project settings", async
 	assert.notEqual(seen?.getDefaultThinkingLevel?.(), "max", "PR project settings must be ignored for review");
 });
 
-test("grok review fails closed when its permission mode is missing or auto-approving", async () => {
-	// A restricting mode other than dontAsk is fine (the sandbox is the boundary), but an
-	// auto-approving mode, or no reported mode at all, means the requested restriction was ignored.
-	const cases: Array<{ name: string; init: string; ok: boolean }> = [
-		{ name: "dontAsk", init: `{type:'system',subtype:'init',permissionMode:'dontAsk',session_id:'s1'}`, ok: true },
-		{ name: "plan", init: `{type:'system',subtype:'init',permissionMode:'plan',session_id:'s1'}`, ok: true },
-		{ name: "missing", init: `{type:'system',subtype:'init',session_id:'s1'}`, ok: false },
-		{ name: "null", init: `{type:'system',subtype:'init',permissionMode:null,session_id:'s1'}`, ok: false },
-		{ name: "bypassPermissions", init: `{type:'system',subtype:'init',permissionMode:'bypassPermissions',session_id:'s1'}`, ok: false },
-		{ name: "always-approve", init: `{type:'system',subtype:'init',permissionMode:'always-approve',session_id:'s1'}`, ok: false },
-	];
-	for (const { name, init, ok } of cases) {
-		await withFakeExecutable(
-			"grok",
-			`#!/usr/bin/env node
-console.log(JSON.stringify(${init}));
-console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,stop_reason:'end_turn',result:'reviewed',session_id:'s1'}));
-`,
-			async (bin) => {
-				const outcome = await execute(
-					{ feature: "review", access: "restricted", cwd: bin, prompt: "inspect" },
-					{ backend: "grok", model: "test" },
-					new AbortController().signal,
-				);
-				assert.equal(outcome.status, ok ? "success" : "failure", `${name}: ${JSON.stringify(outcome)}`);
-				if (!ok) assert.match((outcome as { message: string }).message, /Grok did not apply the required restricted mode/);
-			},
-		);
-	}
-});
-
 test("review runs shell-capable backends in their sandbox in the captured checkout", async () => {
 	const forbidden = [
 		"--dangerously-skip-permissions",
@@ -458,7 +425,7 @@ test("review runs shell-capable backends in their sandbox in the captured checko
 		"--permission-mode bypassPermissions",
 		"--disable-sandbox",
 	];
-	for (const backend of ["agy", "grok", "codex"] as const)
+	for (const backend of ["agy", "codex"] as const)
 		await withFakeExecutable(
 			backend,
 			`#!/usr/bin/env node
@@ -471,11 +438,6 @@ if(${JSON.stringify(backend)}==='agy'){
  if(!args.includes('--sandbox')||args.includes('--dangerously-skip-permissions'))process.exit(9);
  if(pair('--print-timeout')!=='10m')process.exit(9);
  console.log(JSON.stringify({event:'result',result:{status:'SUCCESS',response:process.cwd()}}));
-}else if(${JSON.stringify(backend)}==='grok'){
- if(pair('--sandbox')!=='read-only'||pair('--permission-mode')!=='dontAsk')process.exit(9);
- const file=pair('--prompt-file');if(file)fs.copyFileSync(file,process.env.BIN_DIR+'/prompt.txt');
- console.log(JSON.stringify({type:'system',subtype:'init',permissionMode:'dontAsk',session_id:'s1'}));
- console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,stop_reason:'end_turn',result:process.cwd(),session_id:'s1'}));
 }else{
  if(pair('--sandbox')!=='read-only'||!args.includes('--ephemeral'))process.exit(9);
  console.log(JSON.stringify({type:'thread.started',thread_id:'t1'}));
@@ -492,11 +454,6 @@ if(${JSON.stringify(backend)}==='agy'){
 				assert.equal(result.status, "success", `${backend}: ${JSON.stringify(result)}`);
 				assert.equal(result.status === "success" ? await realpath(result.text) : undefined, await realpath(bin));
 				assert.equal(result.status === "success" ? result.continuation : "missing", undefined);
-				const promptFile = join(bin, "prompt.txt");
-				if (backend === "grok") {
-					// Review must be allowed to inspect: no "do not inspect the workspace" prefix.
-					assert.doesNotMatch(await readFile(promptFile, "utf8"), /Do not inspect, read, or write workspace files/);
-				}
 				const argv = JSON.parse(await readFile(join(bin, "argv.json"), "utf8")) as string[];
 				assert.doesNotMatch(argv.join(" "), /--dangerously|--yolo|--disable-sandbox|bypassPermissions|--sandbox off/);
 			},
@@ -504,24 +461,16 @@ if(${JSON.stringify(backend)}==='agy'){
 });
 
 test('review exposes only confined inspection tools and retains captured cwd', async () => {
- for (const backend of ['claude', 'muse'] as const) await withFakeExecutable(backend, `#!/usr/bin/env node
+ await withFakeExecutable('claude', `#!/usr/bin/env node
 const fs=require('node:fs');const args=process.argv.slice(2);
-const required=${JSON.stringify([])};
-if(${JSON.stringify(backend)}==='claude'){
- fs.readFileSync(0,'utf8');
- for(const flag of ['--restricted','--safe-mode','--no-session-persistence'])if(!args.includes(flag))process.exit(9);
- if(args[args.indexOf('--tools')+1]!=='Read,Grep,Glob'||args[args.indexOf('--permission-mode')+1]!=='dontAsk')process.exit(9);
- console.log(JSON.stringify({type:'system',subtype:'init',permissionMode:'dontAsk'}));
- console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:process.cwd(),stop_reason:'end_turn'}));
-}else{
- for(const flag of ['--disable-write','--disable-shell','--disable-web-tools','--no-foreign-personal-context','--no-session-log'])if(!args.includes(flag))process.exit(9);
- console.log(JSON.stringify({payload_type:'runtime.command.accepted',payload:{command_id:'cmd'}}));
- console.log(JSON.stringify({payload_type:'session.run.linked',payload:{command_id:'cmd',run_stream:{kind:'run',id:'run'}}}));
- console.log(JSON.stringify({payload_type:'run.terminal.completed',payload:{terminal:'completed',text:process.cwd(),run_stream:{kind:'run',id:'run'}}}));
-}
+fs.readFileSync(0,'utf8');
+for(const flag of ['--restricted','--safe-mode','--no-session-persistence'])if(!args.includes(flag))process.exit(9);
+if(args[args.indexOf('--tools')+1]!=='Read,Grep,Glob'||args[args.indexOf('--permission-mode')+1]!=='dontAsk')process.exit(9);
+console.log(JSON.stringify({type:'system',subtype:'init',permissionMode:'dontAsk'}));
+console.log(JSON.stringify({type:'result',subtype:'success',is_error:false,result:process.cwd(),stop_reason:'end_turn'}));
 if(args.some(x=>['--yolo','--dangerously-skip-permissions','--disable-sandbox','--trust-workspace'].includes(x)))process.exit(9);
 `,async bin=>{
-  const result=await execute({feature:'review',access:'restricted',cwd:bin,prompt:'inspect'},{backend,model:'test'},new AbortController().signal);
+  const result=await execute({feature:'review',access:'restricted',cwd:bin,prompt:'inspect'},{backend:'claude',model:'test'},new AbortController().signal);
   assert.equal(result.status,'success',JSON.stringify(result));if(result.status==='success'){assert.equal(await realpath(result.text),await realpath(bin));assert.equal(result.continuation,undefined);}
  });
 });
@@ -886,13 +835,13 @@ printf '%s\n' '{"event":"result","result":{"status":"SUCCESS","response":"new re
 });
 
 test("graceful teardown prevents a CLI from spawning after async preparation", async () => {
-	await withFakeExecutable("grok", `#!/bin/sh
+	await withFakeExecutable("codex", `#!/bin/sh
 	echo started > "$BIN_DIR/spawned"
 	exit 0
 `, async (binDir) => {
 		const pending = execute(
 			{ feature: "explain", access: "restricted", prompt: "Explain" },
-			{ backend: "grok", model: "test" }, new AbortController().signal,
+			{ backend: "codex", model: "test" }, new AbortController().signal,
 		);
 		await stopActiveBackendExecutions();
 		const outcome = await pending;
@@ -1094,7 +1043,7 @@ test("invalid feature/access/continuation combinations fail before invocation", 
   assert.equal(outcome.status, "failure");
   assert.match(outcome.message, /Unsupported execution request/);
  }
- for (const backend of ["pi", "claude", "grok", "codex", "muse"] as const) {
+ for (const backend of ["pi", "claude", "codex"] as const) {
    const outcome = await execute(
      { feature: "explain", access: "restricted", prompt: "test" },
      { backend, model: undefined } as never,

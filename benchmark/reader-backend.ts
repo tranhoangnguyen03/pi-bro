@@ -1,9 +1,9 @@
-import { execute, CLAUDE_EFFORTS, CODEX_EFFORTS, MUSE_EFFORTS, type BackendSelection } from '../src/backend.ts';
+import { execute, AGY_EFFORTS, CLAUDE_EFFORTS, CODEX_EFFORTS, type BackendSelection } from '../src/backend.ts';
 import { executeIsolatedCall, type ManifestRow, type BenchmarkResult } from './run.ts';
 
 export function generatorSettings(value:any) {
  const backend=value?.backend??'agy';
- const efforts=backend==='agy'?['low','medium','high']:backend==='claude'?CLAUDE_EFFORTS:backend==='codex'?CODEX_EFFORTS:backend==='muse'?MUSE_EFFORTS:[];
+ const efforts: readonly string[]=backend==='agy'?AGY_EFFORTS:backend==='claude'?CLAUDE_EFFORTS:backend==='codex'?CODEX_EFFORTS:[];
  if(typeof value?.model!=='string'||!value.model.trim()||!efforts.includes(value.effort)||!Number.isInteger(value.timeoutMs)||value.timeoutMs<=0||value.timeoutMs>2147483647)throw new Error('Invalid generator settings');
  return {backend,model:value.model,effort:value.effort,timeoutMs:value.timeoutMs};
 }

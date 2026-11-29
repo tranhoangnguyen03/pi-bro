@@ -58,12 +58,12 @@ test("Features includes inherited pages and identifies BTW as their backend owne
 test("BTW and Review editing pages visibly disclose selected backend permissions",()=>{
   const sample={...settings,overrides:{
     ...settings.overrides,
-    btw:{backend:"grok",model:"grok-test",effort:"low"},
+    btw:{backend:"codex",model:"codex-test",effort:"low"},
     review:{backend:"codex",model:"codex-test",effort:"low"}
   }};
   const btw=createConfigModal(sample,[],async()=>{},[],"btw")(tui,theme,{},()=>{});
   const btwScreen=btw.render(100).join("\n");
-  assert.match(btwScreen,/sandbox stays off/);
+  assert.match(btwScreen,/read-only sandbox/);
   assert.match(btwScreen,/permission/);
   const review=createConfigModal(sample,[],async()=>{},[],"review")(tui,theme,{},()=>{});
   const reviewScreen=review.render(100).join("\n");

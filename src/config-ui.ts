@@ -15,8 +15,10 @@ import {
 	type BackendName,
 	type BroSettings,
 	type Capability,
+	type CodexModelChoice,
 	type ExternalBackend,
 	type PiModelChoice,
+	AGY_EFFORTS,
 	CAPABILITIES,
 	CAPABILITY_LABELS,
 	EXTERNAL_BACKENDS,
@@ -45,9 +47,7 @@ const SHOW_TURNS_PRESETS = [1, 2, 3, 5, 8];
 const BACKEND_CHOICES: readonly { value: BackendName; label: string }[] = [
 	{ value: "agy", label: "Agy" },
 	{ value: "claude", label: "Claude" },
-	{ value: "grok", label: "Grok" },
 	{ value: "codex", label: "Codex" },
-	{ value: "muse", label: "Muse" },
 	{ value: "pi", label: "Pi" },
 ] as const;
 
@@ -67,6 +67,7 @@ export function createConfigModal(
 	persistSettings: (settings: BroSettings) => Promise<void>,
 	piModels: PiModelChoice[] = [],
 	page: ConfigSettingsPage | "all" = "all",
+	codexModels: CodexModelChoice[] = [],
 ): (tui: TuiLike, theme: Theme, keybindings: unknown, done: (value?: void) => void) => Component & { dispose?(): void } {
 	return (tui, theme, _keybindings, done) => {
 		// Size the host list once, then stop interaction if a later resize cannot show the whole
@@ -118,13 +119,20 @@ export function createConfigModal(
 
 			const buildModelOptions = (backend: BackendName): SelectItem[] => {
 				if (backend === "agy") {
-					return families.map((family) => ({
-						value: family.id,
-						label: `${family.label}${family.efforts.length ? "" : " · fixed effort"}`,
-					}));
+					return [
+						...families.map((family) => ({
+							value: family.id,
+							label: `${family.label}${family.efforts.length ? "" : " · fixed effort"}`,
+						})),
+						{ value: "__agy_custom__", label: "Agy · custom model ID…" },
+					];
 				}
 				const meta = EXTERNAL_BACKENDS[backend];
-				const models = backend === "pi" ? piModels.map((choice) => ({ id: choice.value, label: choice.label })) : meta.models;
+				const models = backend === "pi"
+					? piModels.map((choice) => ({ id: choice.value, label: choice.label }))
+					: backend === "codex"
+						? codexModels.map((choice) => ({ id: choice.value, label: choice.label }))
+						: meta.models;
 				return [
 					...models.map((model) => ({ value: `${meta.prefix}${model.id}`, label: model.label })),
 					{ value: `__${backend}_custom__`, label: `${meta.label} · custom model ID…` },
@@ -141,7 +149,7 @@ export function createConfigModal(
 					const prefix = chosenBackend && chosenBackend !== "agy" ? EXTERNAL_BACKENDS[chosenBackend].prefix : "";
 					modelSelectList.setSelectedIndex(Math.max(0, items.findIndex((option) => option.value === current || option.value === `${prefix}${current}`)));
 					modelSelectList.onSelect = (item) => {
-						if (chosenBackend && chosenBackend !== "agy" && item.value === `__${chosenBackend}_custom__`) {
+						if (chosenBackend && item.value === `__${chosenBackend}_custom__`) {
 							step = "custom";
 							customError = undefined;
 							tui.requestRender();
@@ -178,12 +186,18 @@ export function createConfigModal(
 			picker.onCancel = () => pickerDone();
 
 			input.onSubmit = (value) => {
-				if (!value.trim() || !chosenBackend || chosenBackend === "agy") return;
+				const trimmed = value.trim();
+				if (!trimmed || !chosenBackend) return;
+				if (chosenBackend === "agy") {
+					customError = undefined;
+					pickerDone(trimmed);
+					return;
+				}
 				// Validate before leaving the step so a malformed ID (Pi needs "<provider>/<id>") shows an
 				// inline hint and leaves the field open, instead of throwing out of the input handler.
-				const choice = `${EXTERNAL_BACKENDS[chosenBackend].prefix}${value.trim()}`;
+				const choice = `${EXTERNAL_BACKENDS[chosenBackend].prefix}${trimmed}`;
 				try {
-					EXTERNAL_BACKENDS[chosenBackend].resolveModel(value.trim());
+					EXTERNAL_BACKENDS[chosenBackend].resolveModel(trimmed);
 				} catch (error) {
 					customError = errorMessage(error);
 					tui.requestRender();
@@ -196,9 +210,10 @@ export function createConfigModal(
 			return {
 				// SettingsList draws an open submenu instead of its own list and hints, so the picker brings its own.
 				render: (width: number) => {
-					if (step === "custom" && chosenBackend && chosenBackend !== "agy") {
+					if (step === "custom" && chosenBackend) {
+						const label = chosenBackend === "agy" ? "Agy" : EXTERNAL_BACKENDS[chosenBackend].label;
 						return [
-							`${EXTERNAL_BACKENDS[chosenBackend].label} model ID:${chosenBackend === "pi" ? " <provider>/<id>" : ""}`,
+							`${label} model ID:${chosenBackend === "pi" ? " <provider>/<id>" : ""}`,
 							...input.render(width),
 							...(customError ? [truncateToWidth(theme.fg("warning", `  ${customError}`), width)] : []),
 							"",
@@ -269,9 +284,9 @@ export function createConfigModal(
 			effortItem.currentValue = effortDisplay(def, defaultBackend);
 			effortItem.values = isExternalBackend(defaultBackend)
 				? ["default", ...EXTERNAL_BACKENDS[defaultBackend].efforts]
-				: def.family?.efforts.length
-					? [...def.family.efforts]
-					: undefined;
+				: def.family
+					? (def.family.efforts.length ? [...def.family.efforts] : undefined)
+					: ["default", ...AGY_EFFORTS];
 			modeItem.currentValue = settings.mode;
 			showTurnsItem.currentValue = String(settings.showTurns);
 			showTurnsItem.values = showTurnsValues(settings.showTurns);
@@ -290,9 +305,9 @@ export function createConfigModal(
 				rows.effort.values =
 					backend in EXTERNAL_BACKENDS
 						? ["default", ...EXTERNAL_BACKENDS[backend as ExternalBackend].efforts]
-						: resolved.family?.efforts.length
-							? [...resolved.family.efforts]
-							: undefined;
+						: resolved.family
+							? (resolved.family.efforts.length ? [...resolved.family.efforts] : undefined)
+							: ["default", ...AGY_EFFORTS];
 			}
 		}
 		refresh();

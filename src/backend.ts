@@ -3,18 +3,15 @@ import { executeClaude } from "./backends/claude.ts";
 import { DEFAULT_KILL_ESCALATION_MS } from "./backends/cli-process.ts";
 import { executeCodex } from "./backends/codex.ts";
 import {
-	CLAUDE_EFFORTS, CODEX_EFFORTS, GROK_EFFORTS, MUSE_EFFORTS, PI_EFFORTS,
+	CLAUDE_EFFORTS, CODEX_EFFORTS, PI_EFFORTS,
 	type BackendAccess, type BackendExecuteOptions, type BackendFeature, type BackendOnProgress,
 	type BackendOutcome, type BackendProgress, type BackendRequest, type BackendSelection,
 } from "./backends/contract.ts";
-import { executeGrok } from "./backends/grok.ts";
-import { executeMuse } from "./backends/muse.ts";
 import { executePi, getPiHostContext, type PiHostContext } from "./backends/pi.ts";
 
 export * from "./backends/contract.ts";
 export { agyFailureMessage, agySelection, advisorFlagErrorHint, parseBtwAgyLine } from "./backends/agy.ts";
 export { beginAttempt, frameStdoutLines, MAX_STDOUT_LINE_CHARS } from "./backends/cli-process.ts";
-export { GROK_RESTRICTED_PREFIX } from "./backends/grok.ts";
 export {
 	bridgePiRuntimeForCatalog, getPiHostContext, piEffectiveEffort, piPhysicalModel,
 	piScopedThinkingLevel, piToolAllowlist, setPiHostContext, splitPiModel,
@@ -24,20 +21,20 @@ export { verifyCliSubscription } from "./cli-auth.ts";
 
 // Shared internal execution boundary for explain, show, btw, advisor, and review.
 // This implements docs/plans/2026-09-22-shared-backend-design.md across all supported backends
-// (Agy, Claude Code, Grok, Codex, Muse, and the in-process Pi SDK): it owns model selection, process
+// (Agy, Claude Code, Codex, and the in-process Pi SDK): it owns model selection, process
 // (or session) invocation, progress/outcome normalization, continuation, and single-attempt cleanup.
 // Feature code keeps retries, UI, source/session capture and settings.
-// For Guided Review (`feature: "review"`), Claude, Muse, and Pi enforce strict file-only inspection;
-// Agy, Grok, and Codex run inside their own sandbox with shell available, and the UI owns telling
+// For Guided Review (`feature: "review"`), Claude and Pi enforce strict file-only inspection;
+// Agy and Codex run inside their own sandbox with shell available, and the UI owns telling
 // the user via `reviewBackendNotice`.
 
-// Per-backend truth, not one shared sentence: Codex and Grok have a read-only sandbox, Agy's
+// Per-backend truth, not one shared sentence: Codex has a read-only sandbox, Agy's
 // sandbox only restricts terminal commands and still lets it write inside the project. Kept short
 // enough that the whole notice fits the review window's advisory rows on a narrow terminal.
-export function reviewBackendNotice(backend: "agy" | "claude" | "grok" | "codex" | "muse" | "pi"): string | undefined {
-	if (backend === "claude" || backend === "muse" || backend === "pi") return undefined;
+export function reviewBackendNotice(backend: "agy" | "claude" | "codex" | "pi"): string | undefined {
+	if (backend === "claude" || backend === "pi") return undefined;
 	const sandbox = backend === "agy" ? "sandboxed shell (project writes allowed)" : "sandboxed shell in a read-only sandbox";
-	return `Guided Review on ${backend} uses ${sandbox}, not strict file-only inspection. Claude, Muse, or Pi is recommended for untrusted PRs.`;
+	return `Guided Review on ${backend} uses ${sandbox}, not strict file-only inspection. Claude or Pi is recommended for untrusted PRs.`;
 }
 // One default deadline table for every adapter: workspace-full, Guided Review and the advisor get
 // the long bound; btw the middle one; explain/show the short one.
@@ -76,12 +73,12 @@ async function executeOnce(
 	) return { status: "failure", message: "Unsupported execution request: check feature access, workspace cwd and continuation." };
 	const backend = (selection as { backend?: unknown }).backend;
 	// An explicit tag guard: a stale or corrupt runtime tag must fail, never fall through to Agy.
-	if (backend !== undefined && backend !== "agy" && backend !== "claude" && backend !== "grok" && backend !== "codex" && backend !== "muse" && backend !== "pi") {
-		return { status: "failure", message: `Unknown backend ${JSON.stringify(backend)}: pick Agy, Claude, Grok, Codex, Muse or Pi in \`/bro config\`.` };
+	if (backend !== undefined && backend !== "agy" && backend !== "claude" && backend !== "codex" && backend !== "pi") {
+		return { status: "failure", message: `Unknown backend ${JSON.stringify(backend)}: pick Agy, Claude, Codex or Pi in \`/bro config\`.` };
 	}
 	// Review requires cwd above; restricted BTW also keeps native external sessions in the caller's workspace.
 	if (request.feature === "btw" && !request.cwd?.trim() &&
-		(backend === "codex" || backend === "muse" || backend === "grok" || backend === "claude")) {
+		(backend === "codex" || backend === "claude")) {
 		return { status: "failure", message: "Unsupported execution request: check feature access, workspace cwd and continuation." };
 	}
 	const killEscalationMs = options?.killEscalationMs ?? DEFAULT_KILL_ESCALATION_MS;
@@ -98,25 +95,9 @@ async function executeOnce(
 		// Codex btw always runs (and resumes) in the caller's workspace, even restricted.
 
 		if (invalidModelEffortSelection(selection, CODEX_EFFORTS)) {
-			return { status: "failure", message: "Unsupported Codex selection: check the model and effort (low, medium, high or xhigh)." };
+			return { status: "failure", message: "Unsupported Codex selection: check the model and effort (low, medium, high, xhigh or max)." };
 		}
 		return executeCodex(request, selection, signal, onProgress, killEscalationMs, deadlineMs);
-	}
-	if (selection.backend === "muse") {
-		// Muse btw always runs (and resumes) in the caller's workspace, even restricted.
-
-		if (invalidModelEffortSelection(selection, MUSE_EFFORTS)) {
-			return { status: "failure", message: "Unsupported Muse selection: check the model and effort (minimal, low, medium, high, xhigh or max)." };
-		}
-		return executeMuse(request, selection, signal, onProgress, killEscalationMs, deadlineMs);
-	}
-	if (selection.backend === "grok") {
-		// Grok btw always runs (and resumes) in the caller's workspace, even restricted.
-
-		if (invalidModelEffortSelection(selection, GROK_EFFORTS)) {
-			return { status: "failure", message: "Unsupported Grok selection: check the model and effort (low, medium, high or xhigh)." };
-		}
-		return executeGrok(request, selection, signal, onProgress, killEscalationMs, deadlineMs);
 	}
 	if (selection.backend === "claude") {
 		// Claude btw always runs (and resumes) in the caller's workspace, even restricted.

@@ -25,8 +25,8 @@ type ArchitecturePipeline = {
 
 function inspectionNotice(backend: string): string {
   if (backend === "agy") return "Agy can write inside the temporary project copy during inspection; Bro imports only checked architecture docs.";
-  if (backend === "codex" || backend === "grok") return backend + " can use shell commands in a read-only sandbox during inspection.";
-  if (backend === "claude" || backend === "muse" || backend === "pi") return "Inspection uses file-reading tools only; Bro writes the verified output.";
+  if (backend === "codex") return backend + " can use shell commands in a read-only sandbox during inspection.";
+  if (backend === "claude" || backend === "pi") return "Inspection uses file-reading tools only; Bro writes the verified output.";
   return "Inspecting a temporary copy of the project.";
 }
 

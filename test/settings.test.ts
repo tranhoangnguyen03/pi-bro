@@ -29,19 +29,13 @@ test('Simplify is discoverable, and both opening commands avoid model calls in h
 
 
 const {
+	AGY_EFFORTS,
 	CLAUDE_MODELS,
-	GROK_EFFORTS,
-	GROK_MODELS,
 	CODEX_EFFORTS,
-	CODEX_MODELS,
-	MUSE_EFFORTS,
-	MUSE_MODELS,
 	capabilityBackend,
 	parseBroSettings,
 	resolveClaudeModel,
-	resolveGrokModel,
 	resolveCodexModel,
-	resolveMuseModel,
 	resolveModelEffort,
 	applyModelChange,
 	applyEffortChange,
@@ -473,12 +467,25 @@ test("override backend never field-merges: a backend-less override stays Agy und
 	assert.equal(capabilityBackend(settings, "advisor"), "claude");
 });
 
-test("Agy pairs reject Claude-only efforts, Claude pairs accept xhigh/max", () => {
-	assert.throws(() => parseBroSettings({ model: "m", effort: "xhigh" }), /Settings must contain/);
+test("Agy pairs accept xhigh/max and reject minimal, Claude pairs accept xhigh/max", () => {
+	assert.throws(() => parseBroSettings({ model: "m", effort: "minimal" }), /Settings must contain/);
 	assert.throws(
-		() => parseBroSettings({ model: "m", effort: "low", overrides: { explain: { model: "x", effort: "max" } } }),
+		() => parseBroSettings({ model: "m", effort: "low", overrides: { explain: { model: "x", effort: "minimal" } } }),
 		/overrides\.explain/,
 	);
+	const agy = parseBroSettings({
+		version: 2,
+		default: { backend: "agy", model: "gemini-4-hydrogen", effort: "xhigh" },
+		overrides: { advisor: { backend: "agy", model: "gemini-4-neon", effort: "max" } },
+	});
+	assert.deepEqual(selectionForCapability(agy, "explain"), {
+		model: "gemini-4-hydrogen",
+		effort: "xhigh",
+	});
+	assert.deepEqual(selectionForCapability(agy, "advisor"), {
+		model: "gemini-4-neon",
+		effort: "max",
+	});
 	const claude = parseBroSettings({
 		version: 2,
 		default: { backend: "claude", model: "sonnet", effort: "xhigh" },
@@ -567,78 +574,142 @@ test("pure model/effort transitions preserve resolved variant effort and pin fam
 	assert.deepEqual(claudeSwitch, { backend: "claude", model: "opus", effort: "high" });
 
 	// Switching across different backends resets effort to default
-	const grokSwitch = applyModelChange({ backend: "claude", model: "sonnet", effort: "high" }, "grok:grok-4.7", families);
-	assert.deepEqual(grokSwitch, { backend: "grok", model: "grok-4.7", effort: "default" });
+	const codexSwitch = applyModelChange({ backend: "claude", model: "sonnet", effort: "high" }, "codex:gpt-6.1-sol", families);
+	assert.deepEqual(codexSwitch, { backend: "codex", model: "gpt-6.1-sol", effort: "default" });
 
 	// Effort edit pins resolved family ID
 	const effortEdit = applyEffortChange({ model: "gemini-a-low", effort: "default" }, "high", families);
 	assert.deepEqual(effortEdit, { model: "gemini-a", effort: "high" });
 });
 
+test("codex effort metadata, dynamic model resolution, and live models_cache.json parsing", async () => {
+	assert.deepEqual([...CODEX_EFFORTS], ["low", "medium", "high", "xhigh", "max"]);
+	assert.deepEqual([...AGY_EFFORTS], ["low", "medium", "high", "xhigh", "max"]);
+	assert.deepEqual(EXTERNAL_BACKENDS.codex.models, []);
+	assert.equal(resolveCodexModel("  gpt-6.1-sol  "), "gpt-6.1-sol");
+	assert.throws(() => resolveCodexModel("  "), /model/);
 
-// These backends differ in metadata, but share the same saved-selection contract.
-const externalSettingsCases = [
-  { backend: "grok", primary: "grok-4.7", secondary: "grok-4.7-build-fast", efforts: GROK_EFFORTS,
-    models: GROK_MODELS, resolve: resolveGrokModel, selected: "xhigh", override: "medium", invalid: "max",
-    expectedModels: ["grok-4.7", "grok-4.7-build-fast"] },
-  { backend: "codex", primary: "gpt-5.5", secondary: "gpt-5.4", efforts: CODEX_EFFORTS,
-    models: CODEX_MODELS, resolve: resolveCodexModel, selected: "xhigh", override: "medium", invalid: "max",
-    expectedModels: ["gpt-5.4", "gpt-5.5"] },
-  { backend: "muse", primary: "muse-spark-1.3", secondary: "muse-spark-1.3-contributor", efforts: MUSE_EFFORTS,
-    models: MUSE_MODELS, resolve: resolveMuseModel, selected: "minimal", override: "max", invalid: "none",
-    expectedModels: ["muse-spark-1.3", "muse-spark-1.3-contributor"] },
-] as const;
+	// parseAgyModels dynamically groups arbitrary future model names and xhigh/max efforts.
+	const agyFamilies = bro.parseAgyModels([
+		"gemini-4-neon-xhigh\tGemini 4 Neon (XHigh)",
+		"gemini-4-neon-max\tGemini 4 Neon (Max)",
+		"gemini-4-neon-low\tGemini 4 Neon (Low)",
+		"gemini-4-carbon\tGemini 4 Carbon",
+		"orchestrator\tOrchestrator",
+	].join("\n"));
+	assert.equal(agyFamilies.length, 3);
+	assert.equal(agyFamilies[0].id, "gemini-4-neon");
+	assert.deepEqual(agyFamilies[0].efforts, ["low", "xhigh", "max"]);
+	assert.equal(agyFamilies[1].id, "gemini-4-carbon");
+	assert.deepEqual(agyFamilies[1].efforts, []);
+	assert.equal(agyFamilies[2].id, "orchestrator");
 
-for (const c of externalSettingsCases) {
-  test(`${c.backend} model catalog, aliases and effort metadata`, () => {
-    assert.deepEqual([...c.efforts], c.backend === "muse"
-      ? ["minimal", "low", "medium", "high", "xhigh", "max"] : ["low", "medium", "high", "xhigh"]);
-    assert.deepEqual(c.models.map((model: { id: string }) => model.id).sort(), [...c.expectedModels]);
-    assert.equal(c.resolve(c.primary), c.primary);
-    assert.equal(c.resolve(`  custom-${c.backend}-id  `), `custom-${c.backend}-id`);
-    assert.throws(() => c.resolve("  "), /model/);
-  });
+	// parseCodexModelsCache & listCodexModels read live models_cache.json and skip hidden entries.
+	const dir = mkdtempSync(join(tmpdir(), "bro-codex-cache-"));
+	try {
+		assert.deepEqual(await bro.listCodexModels(dir), []);
+		writeFileSync(join(dir, "models_cache.json"), JSON.stringify({
+			models: [
+				{ slug: "gpt-6.1-sol", display_name: "GPT-6.1-Sol", visibility: "list" },
+				{ slug: "gpt-reserve", display_name: "GPT-Reserve", visibility: "hide" },
+				{ slug: "gpt-6.1-sol", display_name: "Duplicate", visibility: "list" },
+				{ slug: "gpt-6-astra", visibility: "list" },
+			],
+		}));
+		assert.deepEqual(await bro.listCodexModels(dir), [
+			{ value: "gpt-6.1-sol", label: "GPT-6.1-Sol" },
+			{ value: "gpt-6-astra", label: "gpt-6-astra" },
+		]);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
 
-  test(`${c.backend} settings round-trip and whole capability override`, () => {
-    const settings = parseBroSettings({ version: 2,
-      default: { backend: c.backend, model: c.primary, effort: c.selected },
-      mode: "balanced", showTurns: 1,
-      overrides: { advisor: { backend: c.backend, model: c.secondary, effort: c.override } },
-    });
-    assert.equal(capabilityBackend(settings, "advisor"), c.backend);
-    assert.equal(capabilityBackend(settings, "explain"), c.backend);
-    assert.deepEqual(selectionForCapability(settings, "advisor"), {
-      backend: c.backend, model: c.secondary, effort: c.override,
-    });
-    assert.deepEqual(resolveModelEffort({ backend: c.backend, model: c.primary, effort: c.override }, []), {
-      pair: { backend: c.backend, model: c.primary, effort: c.override },
-    });
-    const payload = settingsPayload(settings);
-    assert.deepEqual(payload.default, { backend: c.backend, model: c.primary, effort: c.selected });
-    assert.deepEqual(parseBroSettings(payload), settings);
-  });
+test("codex settings round-trip, whole capability override, and rejects removed grok/muse backends", () => {
+	const settings = parseBroSettings({
+		version: 2,
+		default: { backend: "codex", model: "gpt-6.1-sol", effort: "xhigh" },
+		mode: "balanced", showTurns: 1,
+		overrides: { advisor: { backend: "codex", model: "gpt-6-astra", effort: "max" } },
+	});
+	assert.equal(capabilityBackend(settings, "advisor"), "codex");
+	assert.equal(capabilityBackend(settings, "explain"), "codex");
+	assert.deepEqual(selectionForCapability(settings, "advisor"), {
+		backend: "codex", model: "gpt-6-astra", effort: "max",
+	});
+	const payload = settingsPayload(settings);
+	assert.deepEqual(payload.default, { backend: "codex", model: "gpt-6.1-sol", effort: "xhigh" });
+	assert.deepEqual(parseBroSettings(payload), settings);
+	assert.throws(() => parseBroSettings({ version: 2, default: { backend: "codex", model: "gpt-6.1-sol", effort: "minimal" } }), /must contain a model and effort/);
+	assert.throws(() => parseBroSettings({ version: 2, default: { backend: "grok", model: "grok-4.7", effort: "default" } }), /backend must be/);
+	assert.throws(() => parseBroSettings({ version: 2, default: { backend: "muse", model: "muse-spark-1.3", effort: "default" } }), /backend must be/);
 
-  test(`${c.backend} omits default effort, rejects unsupported effort and keeps Agy fallback explicit`, () => {
-    const settings = parseBroSettings({ version: 2, default: { backend: c.backend, model: c.primary, effort: "default" } });
-    assert.deepEqual(selectionForCapability(settings, "advisor"), { backend: c.backend, model: c.primary });
-    assert.throws(() => parseBroSettings({ version: 2,
-      default: { backend: c.backend, model: c.primary, effort: c.invalid },
-    }), /must contain a model and effort/);
-    const mixed = parseBroSettings({ version: 2,
-      default: { backend: c.backend, model: c.primary, effort: "low" },
-      overrides: { show: { model: "gemini-a", effort: "low" } },
-    });
-    assert.equal(capabilityBackend(mixed, "show"), "agy");
-    assert.deepEqual(selectionForCapability(mixed, "show"), { model: "gemini-a", effort: "low" });
-    const pinned = withCapabilityOverride(parseBroSettings({ model: "m", effort: "low" }), "advisor", {
-      backend: c.backend, model: c.primary, effort: "high",
-    });
-    assert.deepEqual(pinned.overrides.advisor, { backend: c.backend, model: c.primary, effort: "high" });
-  });
-}
+	// Config-only recovery drops retired grok/muse entries in memory so /bro config can still open and fix them.
+	const recovered = bro.recoverRetiredBackendSettings({
+		version: 2,
+		default: { backend: "grok", model: "grok-4.7", effort: "high" },
+		mode: "brief",
+		showTurns: 3,
+		overrides: {
+			review: { backend: "muse", model: "muse-spark-1.3", effort: "low" },
+			explain: { backend: "claude", model: "sonnet", effort: "medium" },
+		},
+	});
+	assert.ok(recovered);
+	assert.deepEqual(recovered.retired.sort(), ["grok", "muse"]);
+	assert.equal(recovered.settings.mode, "brief");
+	assert.equal(recovered.settings.showTurns, 3);
+	assert.equal(recovered.settings.overrides.review, undefined);
+	assert.deepEqual(recovered.settings.overrides.explain, { backend: "claude", model: "sonnet", effort: "medium" });
 
-for (const backend of ["claude", "grok", "codex", "muse", "pi"] as const) {
-	test(`${EXTERNAL_BACKENDS[backend].label} custom picker cancels atomically and resets cross-backend effort`, async () => {
+	// Flat root retired backend also recovers cleanly for /bro config.
+	const flatRecovered = bro.recoverRetiredBackendSettings({ backend: "grok", model: "grok-4.7", effort: "high" });
+	assert.ok(flatRecovered);
+	assert.deepEqual(flatRecovered.retired, ["grok"]);
+
+	// Entering an explicit Agy variant preserves its effort when canonicalizing to the family ID.
+	const neonFamilies = bro.parseAgyModels("gemini-4-neon-low\tGemini 4 Neon (Low)\ngemini-4-neon-xhigh\tGemini 4 Neon (XHigh)");
+	assert.deepEqual(
+		applyModelChange({ backend: "claude", model: "sonnet", effort: "high" }, "gemini-4-neon-xhigh", neonFamilies),
+		{ model: "gemini-4-neon", effort: "xhigh" },
+	);
+});
+
+test("custom Agy effort cycles through all AGY_EFFORTS and live codexModels render in config modal", async () => {
+	const { initTheme } = await import("@earendil-works/pi-coding-agent");
+	initTheme();
+	const saved: any[] = [];
+	const modal = bro.createConfigModal(
+		parseBroSettings({ version: 2, default: { backend: "agy", model: "gemini-4-carbon", effort: "default" } }),
+		[],
+		async (s: unknown) => { saved.push(s); },
+		[],
+		"defaults",
+		[{ value: "gpt-6.1-sol", label: "GPT-6.1-Sol" }],
+	)({ requestRender() {} }, { fg: (_: string, s: string) => s, bold: (s: string) => s }, {}, () => {});
+
+	// Move to Default effort and cycle twice: default -> low -> medium.
+	modal.handleInput("\u001b[B");
+	modal.handleInput("\r");
+	modal.handleInput("\r");
+	await new Promise((r) => setTimeout(r, 0));
+	assert.equal(saved.at(-1)?.effort, "medium");
+
+	// Move back to Default model -> Codex -> first live cached model ("GPT-6.1-Sol").
+	modal.handleInput("\u001b[A");
+	modal.handleInput("\r");
+	modal.handleInput("\u001b[B"); // Claude
+	modal.handleInput("\u001b[B"); // Codex
+	modal.handleInput("\r");
+	assert.match(modal.render(100).join("\n"), /GPT-6\.1-Sol/);
+	modal.handleInput("\r");
+	await new Promise((r) => setTimeout(r, 0));
+	assert.equal(saved.at(-1)?.backend, "codex");
+	assert.equal(saved.at(-1)?.model, "gpt-6.1-sol");
+});
+
+for (const backend of ["agy", "claude", "codex", "pi"] as const) {
+	test(`${backend} custom picker cancels atomically and resets cross-backend effort`, async () => {
 		const { initTheme } = await import("@earendil-works/pi-coding-agent");
 		initTheme();
 		const saved: any[] = [];
@@ -654,14 +725,12 @@ for (const backend of ["claude", "grok", "codex", "muse", "pi"] as const) {
 			async (s: unknown) => { saved.push(s); },
 		)({ requestRender() {} }, { fg: (_: string, s: string) => s, bold: (s: string) => s }, {}, () => {});
 
-		// Two-step picker: step 1 lists backends (Agy, Claude, Grok, Codex, Muse, Pi); step 2 lists that
+		// Two-step picker: step 1 lists backends (Agy, Claude, Codex, Pi); step 2 lists that
 		// backend's models with a "custom model ID…" row last. Esc in step 2 returns to step 1 unsaved.
-		const BACKEND_ORDER = ["agy", "claude", "grok", "codex", "muse", "pi"] as const;
+		const BACKEND_ORDER = ["agy", "claude", "codex", "pi"] as const;
 		const backendIndex = BACKEND_ORDER.indexOf(backend);
-		// The step-1 list opens on the initially selected backend (the shared default's backend).
 		const startingBackendIndex = BACKEND_ORDER.indexOf(initialBackend);
-		const customRowIndex = EXTERNAL_BACKENDS[backend].models.length; // after the seed models
-		// Pi addresses models as "<provider>/<id>", so its custom entry must be shaped that way.
+		const customRowIndex = backend === "agy" ? 0 : EXTERNAL_BACKENDS[backend].models.length;
 		const customModel = backend === "pi" ? "acme/pi-custom" : `${backend}-custom`;
 
 		const openCustom = () => {
@@ -687,7 +756,7 @@ for (const backend of ["claude", "grok", "codex", "muse", "pi"] as const) {
 		await new Promise((r) => setTimeout(r, 0));
 
 		assert.equal(saved.length, 1);
-		assert.equal(saved[0].backend, backend);
+		assert.equal(saved[0].backend ?? "agy", backend);
 		assert.equal(saved[0].model, customModel);
 		assert.equal(saved[0].effort, "default");
 		assert.doesNotMatch(modal.render(120).join("\n"), /unsupported backend/);
@@ -723,7 +792,7 @@ test("Pi settings round-trip a physical <provider>/<id> model and reject virtual
 });
 
 test("BTW backend changes clear native continuation for every backend, same backend preserves them", () => {
-	for (const backend of ["agy", "claude", "grok", "codex", "muse", "pi"] as const) {
+	for (const backend of ["agy", "claude", "codex", "pi"] as const) {
 		const thread = { turns: [{ question: "q", answer: "a" }], conversationId: `${backend}-session`, full: false, backend };
 		assert.equal(bro.bindBtwBackend(thread, backend), false);
 		assert.equal(thread.conversationId, `${backend}-session`);
@@ -735,7 +804,7 @@ test("BTW backend changes clear native continuation for every backend, same back
 
 test("BTW /mode keeps the transcript; only Agy and Pi drop their native session on an access change", () => {
  const turns=[{question:"q",answer:"a"}];
- for (const backend of ["claude","grok","codex","muse"]) {
+ for (const backend of ["claude","codex"]) {
   const thread={turns:[...turns],conversationId:"sess",full:false,backend,sessionFull:false};
   bro.toggleBtwMode(thread); assert.equal(thread.full,true); assert.deepEqual(thread.turns,turns);
   assert.equal(bro.nativeBtwContinuation(thread,backend),"sess",backend);
@@ -757,7 +826,7 @@ test("BTW backend change also clears the saved seed context and session mode", (
 
 test("BTW drops the native session on any backend when preferences change or are deleted", () => {
  const turns=[{question:"q",answer:"a"}];
- for (const backend of ["agy","claude","grok","codex","muse"]) {
+ for (const backend of ["agy","claude","codex"]) {
   const thread={turns:[...turns],conversationId:"sess",full:false,backend,sessionFull:false,sessionPreferences:"Answer in Vietnamese."};
   assert.equal(bro.nativeBtwContinuation(thread,backend,"Answer in Vietnamese."),"sess",`${backend}: unchanged preferences resume`);
   assert.equal(bro.nativeBtwContinuation(thread,backend,"Answer in English."),undefined,`${backend}: a change reseeds`);
@@ -779,13 +848,13 @@ test("modal model label shows the resolved per-capability model and effort", () 
 		default: { backend: "agy", model: "gemini-a", effort: "default" },
 		overrides: {
 			explain: { backend: "claude", model: "opus", effort: "max" },
-			show: { backend: "grok", model: "grok-4.7", effort: "default" },
-			btw: { backend: "grok", model: "grok-4.7-build-fast", effort: "xhigh" },
+			show: { backend: "codex", model: "gpt-6.1-sol", effort: "default" },
+			btw: { backend: "codex", model: "gpt-6-astra", effort: "xhigh" },
 		},
 	});
 	assert.equal(selectionLabel(selectionForCapability(settings, "explain")), "opus · max");
-	assert.equal(selectionLabel(selectionForCapability(settings, "show")), "grok-4.7 · default");
-	assert.equal(selectionLabel(selectionForCapability(settings, "btw")), "grok-4.7-build-fast · xhigh");
+	assert.equal(selectionLabel(selectionForCapability(settings, "show")), "gpt-6.1-sol · default");
+	assert.equal(selectionLabel(selectionForCapability(settings, "btw")), "gpt-6-astra · xhigh");
 	assert.equal(selectionLabel(selectionForCapability(settings, "advisor")), "gemini-a · default");
 	assert.equal(selectionLabel(selectionForCapability(parseBroSettings({ model: "gemini-b-low", effort: "low" }), "explain")), "gemini-b · low");
 });
@@ -793,7 +862,7 @@ test("modal model label shows the resolved per-capability model and effort", () 
 
 
 test("help is a concise reference: no removed BTW flags, /mode documented, user guide pointer", () => {
-	for (const backend of ["agy", "claude", "grok"] as const) {
+	for (const backend of ["agy", "claude", "codex"] as const) {
 		const text = helpText(parseBroSettings({ version: 2, default: { backend, model: "m", effort: "default" } }));
 		assert.doesNotMatch(text, /--(full|sandbox|fresh)\b/);
 		assert.doesNotMatch(text, /--dangerously|--permission-mode|--resume|--conversation/);

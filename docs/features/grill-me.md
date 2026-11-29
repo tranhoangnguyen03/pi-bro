@@ -51,7 +51,7 @@ While Bro works, the footer shows the current stage and elapsed seconds. When th
 
 ## Access, privacy and limits
 
-- Inspection uses the Guided Review backend path in your current workspace. Claude, Muse and Pi have file-only tools. Codex and Grok have read-only sandboxes with shell access. **Agy inspection can still write project files.** No-edit prompts are not security controls.
+- Inspection uses the Guided Review backend path in your current workspace. Claude and Pi have file-only tools. Codex has a read-only sandbox with shell access. **Agy inspection can still write project files.** No-edit prompts are not security controls.
 - Full access can read, edit and execute commands. Bro instructs the model not to make changes, but cannot enforce that instruction. There is no automatic escalation.
 - Each turn makes a fresh backend call replaying the complete interview. Long interviews cost more and may exceed context limits; there is no hidden truncation or fallback.
 - The provider receives your topic, interview history, Bro preferences and up to eight recent main-session user/assistant text turns (40,000 characters). Captured context excludes tool calls/results, hidden reasoning and images. Backend tools can inspect additional workspace content.

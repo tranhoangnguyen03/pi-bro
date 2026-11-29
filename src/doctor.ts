@@ -1,5 +1,5 @@
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import {
 	getAgentDir,
@@ -29,7 +29,9 @@ import {
 	type AgyModelFamily,
 	type BackendName,
 	type BroSettings,
+	type CodexModelChoice,
 	type PiModelChoice,
+	AGY_EFFORTS,
 	CAPABILITIES,
 	CAPABILITY_LABELS,
 	EFFORTS,
@@ -40,6 +42,7 @@ import {
 	capabilityPair,
 	readPreferences,
 	readSettings,
+	readSettingsForConfig,
 	resolveCapabilitySettings,
 	resolveModelEffort,
 	toPiModelChoices,
@@ -70,20 +73,22 @@ export function formatAgyUsage(value: unknown): string {
 }
 
 export function parseAgyModels(output: string): AgyModelFamily[] {
-	// ponytail: Agy 1.1.13 exposes a tab-separated variant list; use structured catalog data when available here.
+	// ponytail: Agy exposes a tab-separated variant list; group dynamically by effort suffix without hard-coding model names.
 	const families = new Map<string, AgyModelFamily>();
 	for (const line of output.split(/\r?\n/)) {
 		const [rawId, ...rawLabel] = line.split("\t");
 		if (!rawId?.trim() || !rawLabel.length) continue;
 		const id = rawId.trim();
 		const label = rawLabel.join(" ").trim();
-		const effort = (["low", "medium", "high"] as const).find(
-			(value) => id.endsWith(`-${value}`) && label.endsWith(`(${value[0].toUpperCase()}${value.slice(1)})`),
-		);
+		const effortMatch = /\s+\((Low|Medium|High|XHigh|Max)\)$/i.exec(label);
+		const matchedEffort = effortMatch?.[1]?.toLowerCase() as AgyEffort | undefined;
+		const effort = matchedEffort && AGY_EFFORTS.includes(matchedEffort) && id.endsWith(`-${matchedEffort}`)
+			? matchedEffort
+			: undefined;
 		const familyId = effort ? id.slice(0, -effort.length - 1) : id;
 		const family = families.get(familyId) ?? {
 			id: familyId,
-			label: effort ? label.replace(/\s+\((Low|Medium|High)\)$/, "") : label,
+			label: effort ? label.replace(/\s+\((Low|Medium|High|XHigh|Max)\)$/i, "") : label,
 			efforts: [],
 			variants: [],
 		};
@@ -106,6 +111,43 @@ export async function listAgyModels(pi: ExtensionAPI, signal?: AbortSignal): Pro
 	} catch (error) {
 		throw new Error(withDoctor(error));
 	}
+}
+
+export function parseCodexModelsCache(raw: string): CodexModelChoice[] {
+	const data = JSON.parse(raw) as unknown;
+	if (!data || typeof data !== "object" || !Array.isArray((data as { models?: unknown }).models)) {
+		throw new Error("Unexpected Codex models_cache.json format.");
+	}
+	const seen = new Set<string>();
+	const models: CodexModelChoice[] = [];
+	for (const item of (data as { models: unknown[] }).models) {
+		if (!item || typeof item !== "object") continue;
+		const record = item as { slug?: unknown; display_name?: unknown; visibility?: unknown };
+		if (record.visibility === "hide") continue;
+		if (typeof record.slug !== "string" || !record.slug.trim()) continue;
+		const value = record.slug.trim();
+		if (seen.has(value)) continue;
+		seen.add(value);
+		const label = typeof record.display_name === "string" && record.display_name.trim()
+			? record.display_name.trim()
+			: value;
+		models.push({ value, label });
+	}
+	return models;
+}
+
+/** Reads Codex's local models_cache.json (respecting CODEX_HOME). Returns [] when absent so custom model IDs still work. */
+export async function listCodexModels(codexHome?: string): Promise<CodexModelChoice[]> {
+	const base = codexHome ?? process.env.CODEX_HOME ?? join(homedir(), ".codex");
+	const file = join(base, "models_cache.json");
+	let raw: string;
+	try {
+		raw = await readFile(file, "utf8");
+	} catch (error) {
+		if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+		throw error;
+	}
+	return parseCodexModelsCache(raw);
 }
 
 // The Pi backend's selectable models: the configured scoped models (enabledModels) when present,
@@ -304,7 +346,7 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 		fail("Preferences", error);
 	}
 
-	// Probe only the backends some feature actually selects: a Claude/Grok/Codex/Muse-only setup never
+	// Probe only the backends some feature actually selects: a Claude/Codex-only setup never
 	// requires Agy to be installed, and vice versa.
 	const backendInUse = (backend: BackendName) => settings
 		? CAPABILITIES.some(capability => capabilityBackend(settings, capability) === backend)
@@ -344,9 +386,8 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 		pass("Agy", "not probed — no feature selects the Agy backend");
 	}
 
-	// These CLIs share a version probe; only Claude and Codex have a supported auth probe.
-	// Grok and Muse must still say "unverified" rather than implying login or connectivity.
-	for (const backend of ["claude", "grok", "codex", "muse"] as const) {
+	// Claude and Codex share a version probe and each has a supported auth probe.
+	for (const backend of ["claude", "codex"] as const) {
 		const label = EXTERNAL_BACKENDS[backend].label;
 		if (!backendInUse(backend)) {
 			pass(label, `not probed — no feature selects the ${label} backend`);
@@ -358,15 +399,11 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 			if (signal.aborted) throw error;
 			fail(label, error);
 		}
-		if (backend === "claude" || backend === "codex") {
-			try {
-				pass(`${label} auth`, await (backend === "claude" ? checkClaudeAuth(pi, signal) : checkCodexAuth(pi, signal, ctx.cwd)));
-			} catch (error) {
-				if (signal.aborted) throw error;
-				fail(`${label} auth`, error);
-			}
-		} else {
-			pass(`${label} auth`, "unverified — no auth probe exists (version does not imply auth or connectivity)");
+		try {
+			pass(`${label} auth`, await (backend === "claude" ? checkClaudeAuth(pi, signal) : checkCodexAuth(pi, signal, ctx.cwd)));
+		} catch (error) {
+			if (signal.aborted) throw error;
+			fail(`${label} auth`, error);
 		}
 	}
 
@@ -515,12 +552,8 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 	}
 	if (settings && capabilityBackend(settings, "advisor") === "claude") {
 		pass("Advisor compatibility", "Claude backend — no Agy version floor applies");
-	} else if (settings && capabilityBackend(settings, "advisor") === "grok") {
-		pass("Advisor compatibility", "Grok backend — no Agy version floor applies; auth/connectivity unverified (no probe)");
 	} else if (settings && capabilityBackend(settings, "advisor") === "codex") {
 		pass("Advisor compatibility", "Codex backend — no Agy version floor applies");
-	} else if (settings && capabilityBackend(settings, "advisor") === "muse") {
-		pass("Advisor compatibility", "Muse backend — no Agy version floor applies; auth/connectivity unverified (no probe)");
 	} else if (settings && capabilityBackend(settings, "advisor") === "pi") {
 		pass("Advisor compatibility", "Pi backend — runs in-process; no Agy version floor or CLI probe applies");
 	} else if (agyVersion && advisorAgyCompatible(agyVersion)) pass("Advisor compatibility", ADVISOR_COMPATIBILITY);
@@ -529,7 +562,7 @@ export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContex
 	return `# Bro doctor\n\n${lines.join("\n")}\n\n**${failed ? "Bro needs attention." : "Bro is ready."}**\n\n${
 		failed
 			? "Fix the failed items, then press **R** to check again."
-			: "No assistant response was sent and no model turn was run. Version/auth checks do not imply connectivity (Grok and Muse auth are unverified — no probe exists)."
+			: "No assistant response was sent and no model turn was run. Version/auth checks do not imply connectivity."
 	}`;
 }
 
@@ -544,7 +577,7 @@ export async function showBroConfigModal(ctx: ExtensionCommandContext, pi: Exten
 		// Even invalid settings must not prevent access to Doctor. The placeholder is navigation-only:
 		// every editable page re-reads the actual settings and refuses to edit on failure.
 		let current: BroSettings;
-		try { current = await readSettings(); }
+		try { current = (await readSettingsForConfig()).settings; }
 		catch (error) {
 			ctx.ui.notify("Settings unavailable: "+errorMessage(error)+". Global > Doctor can diagnose.", "warning");
 			current = { backend:"agy",model:"(unavailable)",effort:"default",mode:"balanced",showTurns:1,overrides:{} };
@@ -585,7 +618,11 @@ export async function showBroConfigModal(ctx: ExtensionCommandContext, pi: Exten
 		// Catalog discovery is needed only when an editable settings page is opened, not on
 		// every navigation or diagnostic visit. Keep independent Agy/Pi failure handling.
 		let settings:BroSettings;
-		try { settings = await readSettings(); }
+		try {
+			const loaded = await readSettingsForConfig();
+			settings = loaded.settings;
+			if (loaded.notice) ctx.ui.notify(loaded.notice, "warning");
+		}
 		catch (error) { ctx.ui.notify(withDoctor(error),"error"); continue; }
 		let families:AgyModelFamily[]=[];
 		try { families=await listAgyModels(pi); }
@@ -596,8 +633,11 @@ export async function showBroConfigModal(ctx: ExtensionCommandContext, pi: Exten
 			piModels=catalog.models;
 			for(const diagnostic of catalog.diagnostics) ctx.ui.notify("Pi scoped models: "+diagnostic,"warning");
 		} catch(error) { ctx.ui.notify("Pi catalog unavailable: "+errorMessage(error),"warning"); }
+		let codexModels:CodexModelChoice[]=[];
+		try { codexModels=await listCodexModels(); }
+		catch(error) { ctx.ui.notify("Codex catalog unavailable: "+errorMessage(error),"warning"); }
 		await openBroOverlay<void>(
-			ctx,createConfigModal(settings,families,writeSettings,piModels,selected.page),{mouse:true}
+			ctx,createConfigModal(settings,families,writeSettings,piModels,selected.page,codexModels),{mouse:true}
 		);
 	}
 }

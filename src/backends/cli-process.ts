@@ -6,13 +6,9 @@ export function processStartMessage(processError: NodeJS.ErrnoException, cli = "
 	if (processError.code === "ENOENT") {
 		return cli === "Agy"
 			? "Agy could not start. Make sure Agy is installed and on PATH, then run `/bro doctor`."
-			: cli === "Grok"
-				? "Grok could not start. Make sure `grok` is installed and on PATH, then run `/bro doctor`."
-				: cli === "Codex"
-					? "Codex could not start. Make sure `codex` is installed and on PATH, then run `/bro doctor`."
-					: cli === "Muse"
-						? "Muse could not start. Make sure `muse` is installed and on PATH, then run `/bro doctor`."
-						: "Claude Code could not start. Make sure `claude` is installed and on PATH, then run `/bro doctor`.";
+			: cli === "Codex"
+				? "Codex could not start. Make sure `codex` is installed and on PATH, then run `/bro doctor`."
+				: "Claude Code could not start. Make sure `claude` is installed and on PATH, then run `/bro doctor`.";
 	}
 	return `${cli} could not start: ${processError.message}\n\nRun \`/bro doctor\` for setup help.`;
 }
@@ -222,7 +218,7 @@ export function stoppedCliOutcome(
 
 /** Session continuity is a shared BTW promise, even though CLIs report IDs differently. */
 export function checkedBtwContinuation(
-	name: "Claude" | "Grok" | "Codex" | "Muse",
+	name: "Claude" | "Codex",
 	requested: BackendContinuation | undefined,
 	observed: { id?: string; init?: string; result?: string },
 ): BackendContinuation | { error: string } {
@@ -234,14 +230,12 @@ export function checkedBtwContinuation(
 }
 
 /** Exit diagnostics share framing, while each backend still owns its prompt and protocol. */
-export function cliExitFailure(name: "Claude" | "Grok" | "Codex" | "Muse", action: string, stderr: string): string {
+export function cliExitFailure(name: "Claude" | "Codex", action: string, stderr: string): string {
 	const detail = stderr.trim();
 	if (detail) return `${name} could not ${action}: ${detail}\n\nRun \`/bro doctor\` for setup help.`;
 	const installation = {
 		Claude: "Claude Code",
-		Grok: "`grok`",
 		Codex: "`codex`",
-		Muse: "`muse`",
 	}[name];
 	return `${name} could not ${action}. Make sure ${installation} is installed and signed in, then run \`/bro doctor\`.`;
 }

@@ -11,11 +11,7 @@ feature. Failed checks explain what to fix.
 
 - **Agy**: installed version, model catalog, and account access.
 - **Claude Code**: installed version and configured authentication.
-- **Grok**: installed version only; authentication and connectivity are not
-  verified.
 - **Codex**: installed version and configured authentication.
-- **Muse**: installed version only; authentication and connectivity are not
-  verified.
 - **Pi**: physical model catalog, configured authentication, scope membership,
   effective reasoning effort, and each feature's tool set. Uses the in-process
   SDK with host registrations and runtime credentials plus current on-disk

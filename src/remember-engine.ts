@@ -131,10 +131,6 @@ export function rememberBackendNotice(backend: string): string {
       return "Claude uses the restricted explain path: disabled tools, strict empty MCP config, no session persistence and a temporary working directory.";
     case "pi":
       return "Pi uses a fresh isolated SDK session with no tools, extensions, skills or project context files. It runs the configured physical Pi model.";
-    case "muse":
-      return "Muse runs with write and shell actions disabled and approval disabled, from a temporary working directory. Other available capabilities may differ by Muse version.";
-    case "grok":
-      return "Grok's restricted explain path uses an advisory instruction, but its CLI runs with the sandbox off and permissions bypassed. This is not a technical tool or write restriction.";
     default:
       return "Uses this backend's existing restricted explain execution path; see /bro doctor and backend-specific permissions. No stronger guarantee is implied.";
   }
