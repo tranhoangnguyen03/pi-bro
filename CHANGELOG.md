@@ -2,6 +2,13 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.40.3] - 2026-11-29
+
+### Fixed
+
+- `/bro simplify` now immediately acknowledges submitted commands, retries, and mode switches with an in-body working view (`▸ Running …`, 1Hz spinner, and live phase) before streamed output arrives, without polluting saved or copied answer text.
+- Shared `ComposerModal` chrome (Simplify, BTW, Grill Me, Remember Me) now highlights active runs with an accented 1Hz `Working` header indicator, `Running… (Esc to cancel)` composer label, and accented progress hints.
+
 ## [0.40.2] - 2026-11-29
 
 ### Changed

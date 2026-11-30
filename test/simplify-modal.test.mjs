@@ -175,6 +175,10 @@ test("Simplify shows elapsed time before a quiet backend replies and clears on c
    try{
      await until(()=>/Waiting for explanation · [1-9]\d*s/.test(instance.modal.render(100).join("\n")),
        "Simplify elapsed-time status",instance.modal);
+     const frame=instance.modal.render(100).join("\n");
+     assert.match(frame,/Working · [1-9]\d*s/,"header shows active working status");
+     assert.match(frame,/▸ Running\s+\/text · Pasted text/,"body acknowledges submitted Simplify command");
+     assert.match(frame,/[⠋⠙⠹⠸⠼⠴⠦⠧] Waiting for explanation · [1-9]\d*s/,"body shows 1Hz spinner and live phase");
      assert.doesNotMatch(instance.modal.markdown.text,/Waiting for explanation · [1-9]\d*s/,
        "progress stays out of the answer");
    }finally{await instance.close();}

@@ -105,6 +105,8 @@ export type FrameParts = {
 	notice?: string;
 	/** Omit when the body prints its own hints (config's SettingsList). */
 	hints?: string;
+	/** Set true when `hints` already carries its own ANSI styling. */
+	hintsStyled?: boolean;
 	/** Lines rendered under the hints, e.g. a focusable action row. Wrapped by the caller; a line
 	 * wider than the frame is truncated, so keep a single label narrower than the modal. */
 	footerAfterHints?: string;
@@ -130,7 +132,7 @@ export function renderFrame(theme: Theme, width: number, height: number, parts: 
 	const rule = border(`├${"─".repeat(inner)}┤`);
 	const footer = parts.footer ?? [];
 	// Wrapped, not truncated: Esc comes last in every hint line and must not be cut off.
-	const hints = parts.hints ? wrapTextWithAnsi(theme.fg("dim", parts.hints), inner) : [];
+	const hints = parts.hints ? wrapTextWithAnsi(parts.hintsStyled ? parts.hints : theme.fg("dim", parts.hints), inner) : [];
 	// The action row is already wrapped by the caller, so keep its own line breaks.
 	const belowHints = parts.footerAfterHints ? parts.footerAfterHints.split("\n").map((line) => truncateToWidth(line, inner, "")) : [];
 	const notice = parts.notice ? wrapTextWithAnsi(parts.notice, inner).slice(0, 3) : [];
