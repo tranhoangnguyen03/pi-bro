@@ -24,6 +24,19 @@ export type SimplifyState = {
 
 type Attempt = SimplifyRequest | { kind: "retry"; result: SimplifyResult; mode?: BroMode };
 
+function pendingSummary(request: Attempt): string {
+  switch (request.kind) {
+    case "latest": return "/simplify · Latest assistant reply";
+    case "text": return "/text · Pasted text";
+    case "file": return `/file · ${unquote(request.input)}`;
+    case "url": return `/url · ${request.input}`;
+    case "show": return request.steering ? `/show · ${request.steering}` : "/show · Recent conversation turns";
+    case "retry": return request.mode && request.mode !== request.result.mode
+      ? `Retrying in ${request.mode} mode`
+      : "Retrying last source";
+  }
+}
+
 async function resolveSource(ctx: ExtensionCommandContext, request: Exclude<SimplifyRequest, { kind: "show" }>, signal: AbortSignal): Promise<BroSource> {
   switch (request.kind) {
     case "latest": {
@@ -124,6 +137,7 @@ export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: 
       if (controller || closed) return;
       const attempt = new AbortController();
       controller = attempt;
+      modal.setPending(pendingSummary(request));
       modal.setRunning(true);
       modal.setNotice("");
       let phase = request.kind === "url" ? "Fetching page" : request.kind === "file" ? "Reading file"
