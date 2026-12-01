@@ -2,6 +2,15 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.41.0] - 2026-12-01
+
+### Changed
+
+- Promoted `/bro show` to a top-level, conversation-text-only interactive visual explainer with its own `ComposerModal` workflow (`src/show-ui.ts`), private session thread persistence (`bro-show-thread`), and iterative follow-up refinement (`/open` or **Ctrl+O**, `/refresh`, `/retry`, `/copy`, `/clear`, `/help`, with no bare single-letter shortcuts on the free-text composer).
+- Replaced the legacy terminal-first Show prompt and sequence-only Mermaid gate with a browser-first multi-view visual explainer supporting any Mermaid diagram type, inline SVG, and self-contained HTML/CSS alongside a concise terminal summary.
+- Built a Bro-owned offline interactive HTML viewer with view tabs, pan/zoom, light/dark theme switching, SVG copy/export, broken-Mermaid fallback, strict hashed-script CSP, safe JSON embedding (`<script type="application/json" id="bro-views">`), empty-`sandbox` `<iframe srcdoc>` isolation for HTML/SVG views, and session-scoped stable HTML paths (`bro-show-<session>.html`).
+- Decoupled Show from `/bro simplify` (pointing `/bro simplify show` and `/show` inside Simplify to `/bro show`) and safely dropped legacy `showSteering` results on restore while preserving Simplify drafts.
+
 ## [0.40.3] - 2026-11-29
 
 ### Fixed

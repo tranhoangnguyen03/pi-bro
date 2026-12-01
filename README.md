@@ -43,7 +43,7 @@ Next, try the other two core workflows:
 | --- | --- |
 | `/bro btw What is the smallest fix for that closure issue?` | Opens a private side conversation seeded with recent session context |
 | `/bro overthink` | Press **Ctrl+R** for one actionable private second look on your current session |
-| `/bro` then `/show` | Draws a diagram of recent conversation turns in the Simplify window |
+| `/bro show` | Visualizes recent conversation turns as interactive browser diagrams with follow-ups |
 
 For a guided first run, see [Getting started](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/getting-started.md). Before using Bro on private or work repos, check [what leaves your machine](#what-leaves-your-machine).
 
@@ -51,7 +51,7 @@ For a guided first run, see [Getting started](https://github.com/tranhoangnguyen
 
 ### 1. Understand fast — Simplify & Show
 - **`/bro` or `/bro simplify`** — [Plain-language explanations](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/features/explain.md) of the latest agent reply (`/simplify`), pasted text (`/text`), local files (`.md`, `.txt`, `.pdf`, `.docx` via `/file`), or public webpages (`/url`).
-- **`/show` inside Simplify** (or `/bro simplify show`) — [Visualize recent turns](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/features/show.md#bro-show) as a diagram and open it in the browser with **O**.
+- **`/bro show`** — [Visualize recent turns](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/features/show.md#bro-show) as interactive browser diagrams (any Mermaid, SVG, HTML/CSS) with iterative follow-ups; open with `/open` or **Ctrl+O**.
 
 ### 2. Think on the side — BTW & Grill Me
 - **`/bro btw [question]`** — [Private side conversation](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/features/btw.md#bro-btw-side-conversation) seeded with recent context so you can explore tangents without derailing your main agent. Starts conversation-only; ⚠️ [full-permission mode](#what-leaves-your-machine) can edit files.
@@ -98,7 +98,7 @@ Each feature sends data to the backend you chose and its model provider, which m
 | --- | --- | --- |
 | Copy Markdown | Nothing; reads the last completed reply already in Pi's session | Nothing; only an in-memory draft while the modal is open |
 | Explain | Last reply, pasted text, or text extracted from your file or webpage, plus preferences | Last result as a private Pi session entry |
-| Show | User and assistant text from recent turns (no tool calls, tool results, reasoning, or images), plus preferences | Last result in the private Pi session, plus temporary diagram pages in `pi-bro-<uid>/` |
+| Show | User and assistant text from recent turns (no tool calls, tool results, reasoning, or images), plus preferences | Private Pi session thread (`bro-show-thread`) with compact turns and active views, plus a session-scoped viewer page in `pi-bro-<uid>/` |
 | Side questions (BTW) | Your questions and up to the last 8 turns of conversation text, plus preferences | Private Pi session entries with completed turns, mode, and draft |
 | Grill Me | Topic, interview turns, up to the last 8 main-session text turns, preferences, and any workspace files the selected inspector reads | Private Pi session entries with the interview and brief |
 | Overthink | Untouched current session projection (including tool evidence and summaries), plus review prompt with appended Source index and preferences, to the active Pi provider | Global opt-in in `bro-overthink-defaults.json`; latest private check, failure, and branch opt-out in Pi session custom entries |

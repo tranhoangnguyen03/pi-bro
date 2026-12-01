@@ -370,19 +370,24 @@ Quick reference. Full user guide: https://github.com/tranhoangnguyen03/pi-bro/bl
 
 ## Pick by need
 
-- **Understand fast:** Simplify (\`/bro\`) for plain words or \`/show\` diagrams; \`/bro architecture\` for repo docs.
+- **Understand fast:** Simplify (\`/bro\`) for plain words; \`/bro show\` for interactive browser diagrams; \`/bro architecture\` for repo docs.
 - **Think on the side:** \`/bro btw\` for private side questions; \`/bro grill-me\` for decision interviews.
 - **Catch blind spots:** \`/bro overthink\` for a quiet second look; \`bro_advisor\` for an agent second opinion; \`/bro guided-review\` for PRs.
 - **Guide the agent:** \`/bro elevate\` for sharper tasks; \`/bro remember-me\` for approved context (\`about_user\`); \`/bro advisor-steer\` for advisor priorities.
 
 Run any workflow directly. Copied text does not enter Pi until you paste and submit it.
 
-## Simplify: understand in words or diagrams
+## Simplify: understand in plain words
 
 - \`/bro\` or \`/bro simplify\` — reopen the saved result, or help if empty; no new model call.
-- Inside Simplify, \`/simplify\` explains the latest reply; \`/text <text>\`, \`/file <path>\` and \`/url <url>\` explain another source. \`/show [n-turns] [query]\` draws recent conversation text.
-- Use \`/bro simplify latest\` or \`/bro simplify text|file|url|show …\` to run directly, including without the viewer.
-- \`/copy\`, \`/clear\`, and \`/help\` apply to both forms. One source and one saved result, no chat thread.
+- Inside Simplify, \`/simplify\` explains the latest reply; \`/text <text>\`, \`/file <path>\` and \`/url <url>\` explain another source.
+- Use \`/bro simplify latest\` or \`/bro simplify text|file|url …\` to run directly, including without the viewer.
+- \`/copy\`, \`/clear\`, and \`/help\` apply to Simplify. One source and one saved result, no chat thread.
+
+## Show: interactive visual explainer
+
+- \`/bro show [n-turns] [query]\` — turn recent conversation text into interactive browser visuals (any Mermaid diagram, SVG, or HTML/CSS) plus a concise terminal summary. Bare \`/bro show\` reopens the saved thread (or help if empty) without a model call.
+- Type follow-ups in the composer to refine or add views; use \`/open\` or **Ctrl+O** to open in your browser, \`/refresh [n-turns] [query]\` to recapture recent turns, \`/retry\`, \`/copy\`, \`/clear\`, and \`/help\`.
 
 - \`/bro copy\` — edit and preview the last reply before copying raw Markdown.
 

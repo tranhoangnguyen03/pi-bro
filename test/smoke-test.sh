@@ -151,11 +151,11 @@ output=$(
 		{"id":"bro-route-quoted","type":"prompt","message":"/bro simplify file \"$spaced_file\""}
 		EOF
 		printf '%s\n' '{"id":"bro-route-text","type":"prompt","message":"/bro simplify text ROUTED_WHOLE_RAW_CANARY trailing words"}'
-		printf '%s\n' '{"id":"bro-show","type":"prompt","message":"/bro simplify show"}'
-		printf '%s\n' '{"id":"bro-show-count-and-query","type":"prompt","message":"/bro simplify show 2 Trace The Login Flow"}'
-		printf '%s\n' '{"id":"bro-show-query-only","type":"prompt","message":"/bro simplify show Explain The Auth Redirect"}'
-		printf '%s\n' '{"id":"bro-show-invalid","type":"prompt","message":"/bro simplify show 0"}'
-		printf '%s\n' '{"id":"bro-show-retired","type":"prompt","message":"/bro show"}'
+		printf '%s\n' '{"id":"bro-show","type":"prompt","message":"/bro show 1"}'
+		printf '%s\n' '{"id":"bro-show-count-and-query","type":"prompt","message":"/bro show 2 Trace The Login Flow"}'
+		printf '%s\n' '{"id":"bro-show-query-only","type":"prompt","message":"/bro show Explain The Auth Redirect"}'
+		printf '%s\n' '{"id":"bro-show-invalid","type":"prompt","message":"/bro show 0"}'
+		printf '%s\n' '{"id":"bro-show-moved","type":"prompt","message":"/bro simplify show"}'
 	} | PATH="$test_dir:$PATH" PI_BRO_MODEL="" PI_CODING_AGENT_DIR="$config_dir" BRO_CANARY_PREFIX="$canary_prefix" BRO_CALLS="$calls_file" BRO_ARGS="$args_file" BRO_USAGE_CALLS="$usage_calls_file" BRO_MODEL_CALLS="$model_calls_file" BRO_VERSION_CALLS="$version_calls_file" BRO_SHOW_PROMPTS="$show_prompts_file" BRO_USAGE_CANARY="$usage_canary" BRO_DOCUMENT_CANARY="$document_canary" "$pi_bin" --offline --mode rpc --session "$session_file" --no-extensions --no-skills --no-prompt-templates --no-context-files -e "$repo_dir/src/bro.ts"
 )
 
@@ -165,7 +165,7 @@ if [ "$success_count" -ne 24 ]; then
 	exit 1
 fi
 
-if ! printf '%s\n' "$output" | grep -Fq 'Use /bro simplify show [n-turns] [query].'; then
+if ! printf '%s\n' "$output" | grep -Fq 'Use /bro show [n-turns] [query].'; then
 	printf 'Invalid show arguments did not produce an actionable warning:\n%s\n' "$output" >&2
 	exit 1
 fi
@@ -175,7 +175,7 @@ if ! printf '%s\n' "$output" | grep -Fq 'Use /bro simplify url <url>.'; then
 	exit 1
 fi
 
-for notice in '/bro open moved. Use /bro simplify.' '/bro show moved. Use /bro simplify show' 'Unknown Bro command.'; do
+for notice in '/bro open moved. Use /bro simplify.' 'Show moved to its own workflow. Use /bro show' 'Unknown Bro command.'; do
 	if ! printf '%s\n' "$output" | grep -Fq "$notice"; then
 		printf 'Missing migration or typo warning: %s\n%s\n' "$notice" "$output" >&2
 		exit 1
@@ -398,7 +398,7 @@ touch "$override_args_file"
 override_output=$(
 	{
 		printf '%s\n' '{"id":"override-explain","type":"prompt","message":"/bro simplify latest"}'
-		printf '%s\n' '{"id":"override-show","type":"prompt","message":"/bro simplify show"}'
+		printf '%s\n' '{"id":"override-show","type":"prompt","message":"/bro show 1"}'
 	} | PATH="$test_dir/override-bin:$PATH" PI_CODING_AGENT_DIR="$override_config" OVERRIDE_ARGS="$override_args_file" "$pi_bin" --offline --mode rpc --session "$override_session" --no-extensions --no-skills --no-prompt-templates --no-context-files -e "$repo_dir/src/bro.ts"
 )
 

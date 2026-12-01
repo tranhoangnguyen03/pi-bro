@@ -4,7 +4,7 @@
 
 ## What Bro can explain
 
-**Simplify** helps you understand one source in plain words or as a diagram. `/bro` and `/bro simplify` open the last result (or help) without calling a model.
+**Simplify** helps you understand one source in plain words. `/bro` and `/bro simplify` open the last result (or help) without calling a model. For interactive browser diagrams of recent conversation turns, use `/bro show`.
 
 | Source | Inside Simplify | Direct command (also headless) |
 | --- | --- | --- |
@@ -12,21 +12,21 @@
 | Pasted text | `/text <text>` | `/bro simplify text <text>` |
 | Local Markdown, text, PDF, or DOCX file | `/file <path>` | `/bro simplify file <path>` |
 | Public webpage | `/url <url>` | `/bro simplify url <url>` |
-| Recent user and assistant conversation text only | `/show [n-turns] [query]` | `/bro simplify show [n-turns] [query]` |
 
 A new result replaces the previous one. Headless runs keep the result in private session state rather than sending an assistant reply. RPC clients may still receive the custom session entry event. Use an existing saved session to reopen the result after exit. In a fresh session, Pi keeps the result only in memory until the first user or assistant message creates the session file.
 
-The old top-level shortcuts `/bro show`, `/bro text`, `/bro file`, `/bro url`, and `/bro open` now point to their replacements without running them. `/bro <input>` no longer guesses the source: choose an explicit command.
+The old top-level shortcuts `/bro text`, `/bro file`, `/bro url`, and `/bro open` now point to their replacements without running them (and `/bro simplify show` points to `/bro show`). `/bro <input>` no longer guesses the source: choose an explicit command.
 
 ## Default command suggestions
 
-Typing `/bro ` suggests `simplify`, `btw`, `guided-review`, `architecture`, `elevate`, `grill-me`, `remember-me`, `overthink`, and `config`. Type `/bro simplify ` for the source options, or a prefix such as `/bro doc` for other commands.
+Typing `/bro ` suggests `simplify`, `show`, `btw`, `guided-review`, `architecture`, `elevate`, `grill-me`, `remember-me`, `overthink`, and `config`. Type `/bro simplify ` for the source options, or a prefix such as `/bro doc` for other commands.
 
 ## Commands
 
 | Command | Description |
 | --- | --- |
-| `/bro`, `/bro simplify` | Reopen the last private explanation or diagram on this session branch. No model call. |
+| `/bro`, `/bro simplify` | Reopen the last private explanation on this session branch. No model call. |
+| `/bro show [n-turns] [query]` | Visualize recent conversation turns as interactive browser diagrams (any Mermaid, SVG, HTML/CSS) with iterative follow-ups. Bare `/bro show` reopens the saved thread (or help) with no model call. [Guide](../features/show.md#bro-show). |
 | `/bro copy` | Edit and preview the latest completed assistant reply as raw Markdown. Ctrl+D switches views; Ctrl+C copies Markdown; F1 opens Help. No backend call or saved draft. Native Pi `/copy` copies immediately. [Guide](../features/copy.md). |
 | `/bro doctor` | Check Bro's settings, preferences, and each selected backend, with the effective backend/model/effort per feature. |
 | `/bro mode [brief\|balanced\|faithful]` | View or choose the explanation mode. |
@@ -47,4 +47,4 @@ Typing `/bro ` suggests `simplify`, `btw`, `guided-review`, `architecture`, `ele
 
 ## Simplify modal (single-source explanation)
 
-Use `/copy` to copy the current result, `/clear` to forget it, and `/help` for commands. With the composer empty, **R** reruns the captured source, **M** changes the one-off Brief/Balanced/Faithful mode on explanations, and **O** opens a browser diagram when available. **Esc** goes back from help or closes. Only the latest result is saved; this is not a chat. See [plain-language explanations](../features/explain.md) and [conversation diagrams](../features/show.md#bro-show).
+Use `/copy` to copy the current result, `/clear` to forget it, and `/help` for commands. With the composer empty, **R** reruns the captured source and **M** changes the one-off Brief/Balanced/Faithful mode on explanations. **Esc** goes back from help or closes. Only the latest result is saved; this is not a chat. For interactive browser diagrams with follow-ups, use `/bro show` (with `/open` or **Ctrl+O**, `/refresh`, `/retry`, `/copy`, `/clear`, `/help`). See [plain-language explanations](../features/explain.md) and [conversation diagrams](../features/show.md#bro-show).

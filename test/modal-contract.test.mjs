@@ -18,6 +18,7 @@ const kit = await load("modal-kit.ts");
 const { CopyModal } = await load("copy.ts");
 const { ComposerModal } = await load("composer-modal.ts");
 const { openSimplifyWorkflow } = await load("simplify-ui.ts");
+const { openShowModal } = await load("show-ui.ts");
 const { openGuidedReview } = await load("review-ui.ts");
 const { newReviewView } = await load("review-modal.ts");
 const { saveReview } = await load("review.ts");
@@ -138,6 +139,26 @@ const SURFACES = [
 		fullShows: [/Paragraph 0 of a long answer/],
 		open: (ctx) => openSimplifyWorkflow(ctx, {
 			result: { source: { text: "src", label: "Latest assistant reply" }, text: long, mode: "balanced" },
+		}),
+	},
+	{
+		name: "show help",
+		mouse: true,
+		minRows: 24,
+		fullShows: [/Show · Visual Explainer/, /\/open/],
+		open: (ctx) => openShowModal(ctx, { turns: [], currentViews: [] }),
+	},
+	{
+		name: "show with a long thread",
+		scrolls: true,
+		mouse: true,
+		minRows: 24,
+		shows: [/Esc/, /> /],
+		fullShows: [/Paragraph 79 of a long answer/],
+		open: (ctx) => openShowModal(ctx, {
+			transcript: { text: "src", label: "last 1 turn · conversation only" },
+			turns: [{ request: "Trace flow", summary: long, viewTitles: ["Flow"] }],
+			currentViews: [{ kind: "mermaid", title: "Flow", source: "flowchart LR\n  A-->B" }],
 		}),
 	},
 	{

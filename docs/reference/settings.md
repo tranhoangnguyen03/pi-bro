@@ -89,8 +89,8 @@ Bro reads the file again before each request, so manual edits apply next time. I
   Explicit Pi efforts are clamped to the model's supported reasoning levels; the
   picker's own step 1 chooses the backend and step 2 the model.
 - `mode` is `brief`, `balanced` (the default), or `faithful`. `showTurns` is
-  the default number of turns `/show` draws inside Simplify (default 1); `/bro simplify show
-  <n-turns>` overrides it for one run.
+  the default number of turns `/bro show` captures (default 1); `/bro show
+  <n-turns>` or `/refresh <n-turns>` overrides it for one run.
 - `PI_BRO_MODEL` explicitly selects Agy and its model when Bro creates a missing
   settings file, for example `PI_BRO_MODEL=gemini-3.7-flash-low pi`.
 - Older flat settings files (root `model`/`effort`) still load and mean Agy.

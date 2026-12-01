@@ -8,13 +8,11 @@ import { openBroOverlay, startProgressClock } from "./modal-kit.ts";
 import { nextBroMode, type BroMode } from "./prompt.ts";
 import { readSettings } from "./settings.ts";
 import { extractDocumentText, extractWebPage, type BroSource } from "./sources.ts";
-import { captureShowTranscript, openShowHtml, runShowExplanation, showDiagramPath, stripShowDiagramFence } from "./show.ts";
 import { hasBroCustomUi } from "./ui-capabilities.ts";
 import { errorMessage, unquote } from "./util.ts";
 import { parseSimplifyAction, SIMPLIFY_MODAL_HELP, type SimplifyRequest } from "./simplify-engine.ts";
 
-// A blank steering string still marks a Show result. Only captured input and text are persisted.
-export type SimplifyResult = BroResult & { showSteering?: string };
+export type SimplifyResult = BroResult;
 export type SimplifyState = {
   result?: SimplifyResult;
   view?: "result" | "help" | "empty";
@@ -30,14 +28,13 @@ function pendingSummary(request: Attempt): string {
     case "text": return "/text · Pasted text";
     case "file": return `/file · ${unquote(request.input)}`;
     case "url": return `/url · ${request.input}`;
-    case "show": return request.steering ? `/show · ${request.steering}` : "/show · Recent conversation turns";
     case "retry": return request.mode && request.mode !== request.result.mode
       ? `Retrying in ${request.mode} mode`
       : "Retrying last source";
   }
 }
 
-async function resolveSource(ctx: ExtensionCommandContext, request: Exclude<SimplifyRequest, { kind: "show" }>, signal: AbortSignal): Promise<BroSource> {
+async function resolveSource(ctx: ExtensionCommandContext, request: SimplifyRequest, signal: AbortSignal): Promise<BroSource> {
   switch (request.kind) {
     case "latest": {
       await ctx.waitForIdle();
@@ -54,22 +51,15 @@ async function resolveSource(ctx: ExtensionCommandContext, request: Exclude<Simp
 
 async function runSimplify(
   ctx: ExtensionCommandContext, request: Attempt, signal: AbortSignal,
-  onWaiting?: (show: boolean) => void, onText?: (text: string) => void,
+  onWaiting?: () => void, onText?: (text: string) => void,
 ): Promise<SimplifyResult> {
   const saved = request.kind === "retry" ? request.result : undefined;
-  const steering = request.kind === "show" ? request.steering : saved?.showSteering;
-  const source = saved?.source ?? (request.kind === "show" || request.kind === "retry" ? undefined : await resolveSource(ctx, request, signal));
+  const source = saved?.source ?? (request.kind === "retry" ? undefined : await resolveSource(ctx, request, signal));
   signal.throwIfAborted();
   const settings = await readSettings();
   signal.throwIfAborted();
-  if (steering !== undefined) {
-    const captured = source ?? captureShowTranscript(ctx, (request.kind === "show" ? request.turns : undefined) ?? settings.showTurns);
-    if (!captured?.text) throw new Error("Nothing to show yet. Start a conversation, then run /show again.");
-    onWaiting?.(true);
-    return { source: captured, showSteering: steering, ...await runShowExplanation(captured.text, steering, signal, settings, onText) };
-  }
   if (!source) throw new Error("Choose a source first.");
-  onWaiting?.(false);
+  onWaiting?.();
   return { source, ...await simplify(source.text, signal, settings, onText, request.kind === "retry" ? request.mode : undefined) };
 }
 
@@ -83,7 +73,7 @@ function showResult(state: SimplifyState, result: SimplifyResult): void {
 export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: SimplifyState, initial?: SimplifyRequest, submitted?: string): Promise<void> {
   if (!hasBroCustomUi(ctx)) {
     if (!initial) {
-      ctx.ui.notify("Simplify's interactive view requires Pi TUI. Use /bro simplify latest, text, file, url, or show to run without it.", "warning");
+      ctx.ui.notify("Simplify's interactive view requires Pi TUI. Use /bro simplify latest, text, file, or url to run without it.", "warning");
       return;
     }
     showResult(state, await runSimplify(ctx, initial, new AbortController().signal));
@@ -92,12 +82,6 @@ export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: 
 
   state.view = state.result ? "result" : "help";
   if (!state.draft?.trim()) state.error = undefined;
-  // Rebuild from the saved answer, not a stale path from a previous process.
-  const prepareDiagram = (result: SimplifyResult | undefined) => result?.showSteering === undefined
-    ? undefined
-    : showDiagramPath(result.text, message => ctx.ui.notify(message, "warning"));
-  const restoredDiagram = prepareDiagram(state.result);
-  let htmlPath = restoredDiagram ? await restoredDiagram : undefined;
 
   await openBroOverlay<void>(ctx, (tui, theme, _keys, done) => {
     let closed = false;
@@ -114,7 +98,7 @@ export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: 
     const readingResult = () => state.view === "result" ? state.result : undefined;
     const idleHint = () => {
       const result = readingResult();
-      return `Enter run${result?.mode ? " · M change mode" : ""}${result && htmlPath ? " · O open diagram" : ""}${result ? " · R retry · /copy" : ""} · /help · Esc ${state.view === "help" && state.result ? "back" : "close"}`;
+      return `Enter run${result?.mode ? " · M change mode" : ""}${result ? " · R retry · /copy" : ""} · /help · Esc ${state.view === "help" && state.result ? "back" : "close"}`;
     };
     const modal = new ComposerModal(tui, theme, () => { dispose(); done(undefined); }, submit, dispose, {
       title: "Bro · simplify",
@@ -124,11 +108,11 @@ export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: 
     const display = () => {
       const result = readingResult();
       const label = result?.source.label && stripVTControlCharacters(result.source.label).replace(/[\u0000-\u001f\u007f-\u009f]/g, " ");
-      const mode = result?.mode ?? (result?.showSteering !== undefined ? "diagram" : "one source");
+      const mode = result?.mode ?? "one source";
       modal.setCustomMode(mode + (result?.preferences ? " · prefs" : ""));
       modal.setModel(result?.model ?? "");
       modal.setText(result
-        ? (label ? `**Source:** ${label}\n\n---\n\n` : "") + (htmlPath ? stripShowDiagramFence(result.text) : result.text)
+        ? (label ? `**Source:** ${label}\n\n---\n\n` : "") + result.text
         : SIMPLIFY_MODAL_HELP);
       modal.setNotice(state.error ?? "", state.error ? "error" : "info");
       modal.scrollToStart();
@@ -148,16 +132,13 @@ export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: 
       stopProgress = stop;
       try {
         const result = await runSimplify(ctx, request, attempt.signal,
-          show => { phase = show ? "Drawing recent turns" : "Waiting for explanation"; },
+          () => { phase = "Waiting for explanation"; },
           text => {
             if (closed) return;
             phase = "Receiving output";
             modal.setText(text);
           });
         if (closed) return;
-        const diagram = await prepareDiagram(result);
-        if (closed) return;
-        htmlPath = diagram;
         showResult(state, result);
         display();
         if (request.kind === "retry" && request.mode !== undefined && request.mode !== request.result.mode) {
@@ -196,7 +177,7 @@ export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: 
       state.draft = undefined;
       switch (action.kind) {
         case "copy": copy(); return;
-        case "clear": state.result = undefined; state.view = "empty"; htmlPath = undefined; break;
+        case "clear": state.result = undefined; state.view = "empty"; break;
         case "help": state.view = "help"; break;
         case "retry": retry(); return;
         default: void run(action, raw); return;
@@ -218,11 +199,6 @@ export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: 
       if (key === "m" && result.mode) { retry(true); return true; }
       if (key === "r") { retry(); return true; }
       if (key === "c") { copy(); return true; }
-      if (key === "o" && htmlPath) {
-        const opened = openShowHtml(htmlPath);
-        modal.setNotice(opened ? "Opening diagram" : `Could not open ${htmlPath}. Reopen Simplify to rebuild it.`, opened ? "info" : "error");
-        return true;
-      }
       return false;
     };
     display();
