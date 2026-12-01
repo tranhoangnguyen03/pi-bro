@@ -77,10 +77,9 @@ test("session_tree changes live Bro thread and resets write comparisons", async 
   assert.equal(appended.length, 1, "switching to existing history must not write");
 });
 
-test("clearing a restored legacy Show writes a new snapshot even when a prior clear matches", async () => {
-  const clear = { state: { view: "empty", draft: "" } };
+test("legacy Show entries in LAST_RESULT_SESSION_ENTRY are dropped and never pollute Simplify", async () => {
   const branch = [
-    custom(bro.SIMPLIFY_SESSION_ENTRY, clear),
+    custom(bro.SIMPLIFY_SESSION_ENTRY, { state: { draft: "/text keep draft" } }),
     custom(bro.LAST_RESULT_SESSION_ENTRY, { result: { text: "LEGACY_DIAGRAM", source: { text: "original" } }, steering: "" }),
   ];
   const hooks = new Map();
@@ -100,19 +99,14 @@ test("clearing a restored legacy Show writes a new snapshot even when a prior cl
       custom: factory => new Promise(resolve => {
         const modal = factory(makeTui(), theme, {}, resolve);
         view = stripVTControlCharacters(modal.render(94).join("\n"));
-        modal.setComposerText("/clear");
-        modal.handleInput("\r");
+        assert.equal(modal.getComposerText(), "/text keep draft");
         modal.handleInput("\x1b");
       }),
     },
   };
   await hooks.get("session_start")({}, ctx);
   await command.handler("simplify", ctx);
-  assert.match(view, /LEGACY_DIAGRAM/);
-  assert.deepEqual(branch.slice(2), [custom(bro.SIMPLIFY_SESSION_ENTRY, clear)], "clear must win on disk, not just in the modal");
-  await hooks.get("session_start")({}, ctx);
-  await command.handler("simplify", ctx);
-  assert.doesNotMatch(view, /LEGACY_DIAGRAM/, "the legacy diagram must stay cleared after replay");
+  assert.doesNotMatch(view, /LEGACY_DIAGRAM/, "legacy Show result must not appear in Simplify");
 });
 
 test("BTW modal keeps latest tool phase after earlier throttled text renders", { timeout: 15000 }, async () => {

@@ -4,145 +4,37 @@
 
 ## Bro show
 
-Inside [Simplify](explain.md), run `/show` to understand recent conversation as a diagram or outline instead of a plain-language explanation. It draws what you and the assistant said in the last few
-session turns as a shape instead of paragraphs. Capture keeps only user and
-assistant conversation text, including every intermediate assistant message in
-a turn — tool calls, tool results, reasoning, and images never leave the
-session. The drawing replaces the previous Simplify result without touching your conversation. Show keeps its own backend settings and draw prompt; explanation modes do not affect it. Your
-[preferences](../reference/settings.md#preferences) can change only its wording and language, never
-which shapes it draws or its rules.
+Run `/bro show` to turn recent conversation turns — or a specific flow, change, or concept from them — into **interactive browser visuals** paired with a **concise terminal summary**.
 
-Because the draw model only ever sees conversation text, its shapes reflect
-what was *reported* in the conversation — what the assistant said it did or
-found — not an independent check against the actual code or system state.
+Capture keeps only user and assistant conversation text, including intermediate assistant messages in a turn — tool calls, tool results, reasoning, and images never leave the session. Show keeps its own backend settings (`show` override and `showTurns` default) and its own private session thread (`bro-show-thread`), restored across reload, restart, resume, and `/tree`. Your [preferences](../reference/settings.md#preferences) can shape its wording and answer language without overriding its grounding rules.
 
-Shapes are terminal-first: pseudocode, call trees, file trees, component
-trees, diffs, and types and signatures. Bro picks the shape from what
-happened in the session; there is no flag to request a specific one. When the source has no code structure
-to draw, Bro falls back to a plain outline instead of forcing a diagram. A
-reply that ends in one self-contained HTML block — layout, a state comparison,
-anything where position itself carries meaning — is written to a file and
-opened with **O**.
+Because Show only sees conversation text, its visuals reflect what was *reported* in the conversation — what the assistant said it did or found — not an independent check against actual code or system state.
 
-When the turns describe messages passing among three or more participants in
-a set order (for example browser → API → database), a reply can instead end in
-one Mermaid `sequenceDiagram`. The modal keeps its source visible with
-`[Diagram saved — press O to render]`; **O** opens a page that draws it with
-the Mermaid copy bundled in Bro. Any other Mermaid stays plain text.
+### Browser-first interactive visuals
 
-Pressing **R** redraws the same captured turns; running `/show` again captures recent turns afresh. `/show <n-turns>` overrides the default turn count. Outside the modal, the direct form is `/bro simplify show [n-turns] [query]`.
+Each `/bro show` reply pairs a concise Markdown summary in the terminal modal with one or more titled visual views rendered in a self-contained offline HTML viewer:
 
-Add a query to steer what the shapes focus on, either after a turn count or on
-its own: `/show what changed in the auth flow`, or `/show 3 what
-changed in the auth flow`. The query is used as a lens on the captured turns,
-not as additional evidence, and its casing is preserved as typed. Pressing
-**R** retries with the same turn count and query.
+- **Any Mermaid diagram type** — flowcharts, sequence diagrams, state diagrams, ER diagrams, class diagrams, timelines, mindmaps, and more, rendered with Bro's bundled Mermaid runtime (`securityLevel: "strict"`). If a Mermaid view has syntax errors, the viewer shows a clear error banner and the raw source without breaking other tabs.
+- **Inline SVG** — custom diagrams, spatial structures, or annotated visuals rendered inside a strictly sandboxed `<iframe sandbox srcdoc>`.
+- **Self-contained HTML & CSS** — UI layouts, before/after state comparisons, or structured cards rendered inside a strictly sandboxed `<iframe sandbox srcdoc>` with no scripts and no external network requests.
 
-Any leading whitespace-delimited word that looks like a number is treated as the
-requested turn count: for example, `/show 3 what changed` captures 3 turns
-and steers on "what changed", while `/show 404 handler` parses "404" as the
-turn count and "handler" as the steering query. To steer on a phrase that starts
-with digits while choosing a turn count, specify the turn count explicitly
-first: `/show 1 404 handler` captures 1 turn and steers on "404 handler".
-If the first word is not a number, the whole input is treated as the steering
-query using the saved `showTurns` default.
+The viewer provides view tabs (for multi-view replies), pan and zoom, light/dark theme switching, SVG export/copy, and a collapsible raw source inspector. For purely conversational sessions with no visualizable structure, Show falls back to a concise plain-Markdown outline instead of forcing a diagram.
 
-### A slow session-create, traced
+### Entry and iterative refinement
 
-The agent followed a two-second delay from the handler down to the worker.
-`/show` drew the chain:
+- `/bro show` — reopen the saved Show thread, or open help if empty, with **zero model calls**. On an empty thread, press **Enter** to capture recent turns and draw immediately, or type a focus query.
+- `/bro show [n-turns] [query]` — capture the last `n-turns` (default `showTurns`) and draw immediately, optionally steered by `query`.
+  - Any leading whitespace-delimited word that looks like a number is treated as the turn count (for example, `/bro show 3 what changed` captures 3 turns and steers on `"what changed"`, while `/bro show 1 404 handler` captures 1 turn and steers on `"404 handler"`).
+- **Follow-up refinements** — type directly in the composer (for example: *"zoom into the error path"*, *"add a state diagram"*, *"compare before and after"*). Follow-up turns reuse the already-captured transcript plus a compact turn history and the latest views. Prose-only follow-up answers retain the previous browser visual so `/open` still works.
+- **Stable browser tab** — Bro writes one session-scoped HTML file (`pi-bro-<uid>/bro-show-<session>.html`) and overwrites it in place on follow-ups and `/refresh`. If you already have the tab open, reloading the browser shows the updated visual immediately.
 
-```text
-handleCreateSession(req)
-├── validateRequest(req)
-├── SessionStore.insert(req.body)
-└── publish('session.created')
-    └── AgentWorker.run(sessionId)
-        ├── loadContext(sessionId)
-        ├── callModel(context)
-        └── persistResult(sessionId, result)
-```
+### Controls inside `/bro show`
 
-### The shape of code before it exists
+Every printable key types into the free-text composer (no bare single-letter shortcuts).
 
-A design discussion agreed on the data model ahead of implementation. `/show` kept just the shape:
-
-```typescript
-interface Item { id: ItemId; parentId: ItemId | null }
-interface Cursor { position: ItemId; direction: 'up' | 'down' }
-function resolveTarget(items: Item[], cursor: Cursor): ItemId | null
-```
-
-### A layout that collapses at narrow widths
-
-Text can't show a before/after layout change at a glance, so Bro ends with one
-self-contained HTML block and **O** opens it (the terminal first shows
-`[HTML diagram saved — press O to open]`):
-
-<p align="center">
-  <a href="https://raw.githubusercontent.com/tranhoangnguyen03/pi-bro/main/docs/images/bro-show-layout.png">
-    <img alt="A before/after dashboard grid" src="https://raw.githubusercontent.com/tranhoangnguyen03/pi-bro/main/docs/images/bro-show-layout.png" width="720">
-  </a>
-</p>
-
-<details>
-<summary><strong>More shapes</strong></summary>
-
-**Diff** — what changed in the save handler:
-
-```diff
- on(save)
--  write content
-+  if content is unchanged
-+    return cached result
-+  write new content
-+  invalidate cache
-```
-
-**File layout** — where everything lives, for a refactor:
-
-```text
-src/
-├── commands/           # user intents
-│   ├── registry.ts
-│   └── show-me.ts
-├── sessions/           # state and lifecycle
-│   ├── events.ts
-│   ├── store.ts
-│   └── worker.ts
-├── transport/          # API
-│   ├── client.ts
-│   └── stream.ts
-└── config.ts           # root config
-```
-
-**Component tree** — what the session page renders:
-
-```text
-SessionPage (apps/example/src/routes/session.tsx)
-├── [hook] useSessionEvents
-├── SessionToolbar (packages/ui)
-│   └── RunSkillButton
-└── SessionTimeline (packages/ui)
-    └── SkillResultCard
-```
-
-**Pseudocode** — how scroll capture and restore work:
-
-```text
-capture(blocks, targetRect, scrollRect) -> Snapshot:
-  target = focusedBlock ?? firstBlockIntersectingViewportTop(blocks)
-  anchor = wholeBlockAnchor(blocks, target)
-  offset = targetRect.top - scrollRect.top
-  return { anchor, offset, scrollTop, revision + 1 }
-
-restore(snapshot, blocks) -> number:
-  placement = resolveAnchor(blocks, snapshot.anchor)
-  if placement: return scrollRect.top + targetRect.top - snapshot.offset
-  return snapshot.scrollTop
-```
-
-</details>
-
-Prose in, outline out: a purely conversational session with no code to draw
-degrades to a plain outline of the discussion — never a forced diagram.
+- `/open` or **Ctrl+O** — open the latest interactive visual in your default browser
+- `/refresh [n-turns] [query]` — recapture fresh conversation turns from the main session
+- `/retry` (or empty **Enter** when a thread exists) — regenerate the latest turn using the already-captured transcript
+- `/copy` — copy the latest summary and raw diagram blocks
+- `/clear` — reset the Show thread
+- `/help` — show commands (**Esc** returns to the thread, or closes)

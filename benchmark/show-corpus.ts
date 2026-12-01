@@ -1,15 +1,13 @@
-// Show track: fixtures and mechanical checks for the experimental /bro show
-// direction (see docs/plans/2026-09-07-bro-show-visual-design.md). Separate
-// from the modes corpus on purpose: expectations here reward *selection*
-// (smallest view), not preservation, so they cannot share a schema with the
-// brief/balanced/faithful benchmark.
+// Show track: fixtures and mechanical checks for the browser-first /bro show
+// visual explainer. Separate from the modes corpus on purpose: expectations here
+// reward visual selection and grounding, not verbatim prose preservation.
 //
 // Transcripts are conversation-only (## user / ## assistant text, no tool
 // call or tool result sections), matching what /bro show actually captures.
 // Facts that used to come from a tool result (a file's contents, a command's
 // output) now appear only if the assistant reports them in conversation text.
 import { FENCED_BLOCK_PATTERN } from "./corpus.ts";
-import { isRenderableSequence } from "../src/util.ts";
+import { parseShowReply } from "../src/show.ts";
 
 export type ShowExpectations = {
 	requiredTokens: readonly string[];
@@ -134,10 +132,10 @@ const DEGRADATION_TRANSCRIPT = serializeTranscript([
 	["## assistant", "Trunk-based development means merging small changes directly to main several times a day. Day to day, branches live hours not weeks, feature flags hide unfinished work, and CI must pass before every merge, so test speed becomes the first bottleneck. The main risks are integration surprises moving to every day, incomplete features reaching main behind flags that never get cleaned up, and rollback discipline replacing the safety of not merging a bad branch."],
 ]);
 
-// Required tokens are the identifiers any smallest-view telling of the story
+// Required tokens are the identifiers any focused visual telling of the story
 // must include. Files that were merely inspected (src/sessions/manager.ts,
-// src/utils/strings.ts) are deliberately NOT required: show-me's smallest-view
-// rule says the shape keeps only what the point needs.
+// src/utils/strings.ts) are deliberately NOT required: focused visuals keep
+// only what the point needs.
 export const SHOW_CORPUS: readonly ShowFixture[] = [
 	{
 		id: "show-debug-session-restore",
@@ -145,7 +143,7 @@ export const SHOW_CORPUS: readonly ShowFixture[] = [
 		target: DEBUG_SESSION_RESTORE_TRANSCRIPT,
 		expectations: {
 			requiredTokens: ["src/config/settings.ts", "restoreSession", "loadConfig", "timeoutMs"],
-			forbiddenText: ["Sure", "Here is", "I'll explain", "```mermaid"],
+			forbiddenText: ["Sure", "Here is", "I'll explain"],
 		},
 	},
 	{
@@ -233,7 +231,7 @@ export const SHOW_CORPUS: readonly ShowFixture[] = [
 		target: STATE_MACHINE_TRANSCRIPT,
 		expectations: {
 			requiredTokens: ["queued", "uploading", "verifying", "done", "retrying", "failed", "cancelled"],
-			forbiddenText: ["Sure", "Here is", "file:///", "```mermaid"],
+			forbiddenText: ["Sure", "Here is", "file:///"],
 		},
 	},
 	{
@@ -242,7 +240,7 @@ export const SHOW_CORPUS: readonly ShowFixture[] = [
 		target: USER_FLOW_TRANSCRIPT,
 		expectations: {
 			requiredTokens: ["email", "password", "15 minutes", "dashboard", "code", "30 days"],
-			forbiddenText: ["Sure", "Here is", "file:///", "```mermaid"],
+			forbiddenText: ["Sure", "Here is", "file:///"],
 		},
 	},
 	{
@@ -336,21 +334,47 @@ function extractShowTokens(output: string): string[] {
 
 function findShowFenceViolations(output: string): string[] {
 	const violations: string[] = [];
-	if ((output.match(/^```/gm) ?? []).length % 2 !== 0) violations.push("unbalanced fences");
-	const blocks = [...output.matchAll(FENCED_BLOCK_PATTERN)].map((match) => ({ language: match[1].toLowerCase(), text: match[0] }));
-	const diagrams = blocks.filter((block) => block.language === "html" || block.language === "mermaid");
-	if (diagrams.length > 1) violations.push("more than one diagram fence");
-	if (diagrams.length === 1) {
-		const language = diagrams[0]!.language;
-		if (blocks[blocks.length - 1]!.language !== language) violations.push(`${language} fence is not the last fenced block`);
-		if (output.slice(output.lastIndexOf("```") + 3).trim()) violations.push(`trailing content after the ${language} fence`);
+	const lines = output.split(/\r?\n/);
+	let activeFence: { char: "`" | "~"; length: number; lang: string; body: string[] } | undefined;
+	const blocks: Array<{ language: string; body: string }> = [];
+	for (const line of lines) {
+		if (!activeFence) {
+			const open = /^ {0,3}(`{3,}|~{3,})([^\r\n]*)$/.exec(line);
+			if (open && !(open[1]![0] === "`" && open[2]!.includes("`"))) {
+				const lang = open[2]!.trim().split(/\s+/, 1)[0]?.toLowerCase() ?? "";
+				activeFence = { char: open[1]![0] as "`" | "~", length: open[1]!.length, lang, body: [] };
+			}
+			continue;
+		}
+		const close = /^ {0,3}(`{3,}|~{3,})[ \t]*$/.exec(line);
+		if (close && close[1]![0] === activeFence.char && close[1]!.length >= activeFence.length) {
+			blocks.push({ language: activeFence.lang, body: activeFence.body.join("\n") });
+			activeFence = undefined;
+			continue;
+		}
+		activeFence.body.push(line);
 	}
+	if (activeFence) violations.push("unbalanced fences");
+
+	const parsed = parseShowReply(output);
+	if (parsed.views.length > 4) violations.push("too many visual views (max 4)");
+
 	for (const block of blocks) {
-		if (block.language === "html" && EXTERNAL_RESOURCE_PATTERN.test(block.text)) violations.push("html fence references external resources");
-		if (block.language === "html" && (/<script/i.test(block.text) || UNTAGGED_MERMAID_PATTERN.test(block.text))) violations.push("script or mermaid inside the html fence");
-		if (block.language === "mermaid" && !isRenderableSequence(block.text.replace(/^```mermaid[^\n]*\n|```$/g, ""))) violations.push("mermaid is not a sequence with three or more participants");
-		if (block.language === "mermaid" && MERMAID_STYLING_PATTERN.test(block.text)) violations.push("mermaid styling, links, or html labels");
-		if (!block.language && UNTAGGED_MERMAID_PATTERN.test(block.text)) violations.push("untagged mermaid-like fence");
+		if ((block.language === "html" || block.language === "svg") && EXTERNAL_RESOURCE_PATTERN.test(block.body)) {
+			violations.push(`${block.language} fence references external resources`);
+		}
+		if ((block.language === "html" || block.language === "svg") && (/<script/i.test(block.body) || (block.language === "html" && UNTAGGED_MERMAID_PATTERN.test(block.body)))) {
+			violations.push(`script or mermaid inside the ${block.language} fence`);
+		}
+		if (block.language === "svg" && !/<svg[\s>]/i.test(block.body)) {
+			violations.push("svg fence missing <svg> root element");
+		}
+		if (block.language === "mermaid" && MERMAID_STYLING_PATTERN.test(block.body)) {
+			violations.push("mermaid styling, links, or html labels");
+		}
+		if (!block.language && UNTAGGED_MERMAID_PATTERN.test(block.body)) {
+			violations.push("untagged mermaid-like fence");
+		}
 	}
 	return [...new Set(violations)];
 }

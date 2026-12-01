@@ -4,7 +4,8 @@ Run any Bro workflow directly—there are no global modes to switch between. Bar
 
 | I need to… | Workflow | What I get |
 | --- | --- | --- |
-| **Understand fast:** make sense of a reply, file, URL, or discussion | Simplify (`/bro`, `/bro simplify`) | A plain-language explanation or, with `/show` inside the same window, a diagram of recent turns |
+| **Understand fast:** make sense of a reply, file, URL, or discussion | Simplify (`/bro`, `/bro simplify`) | A plain-language explanation of one source at a time |
+| Visualize recent turns as interactive diagrams | `/bro show` | Browser-first interactive visuals (any Mermaid, SVG, HTML/CSS) with iterative follow-ups and a terminal summary |
 | Understand a repository's structure | `/bro architecture` | Source-backed Markdown docs, diagrams, and an offline HTML map in `docs/architecture/` |
 | **Think on the side:** ask a private side question | `/bro btw` | A private side conversation seeded with recent context |
 | Stress-test a proposal or form a decision | `/bro grill-me` | Focused one-question-at-a-time interview and optional decision brief |

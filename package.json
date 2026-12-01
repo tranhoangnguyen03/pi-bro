@@ -39,6 +39,7 @@
     "src/architecture.ts",
     "src/doctor.ts",
     "src/show.ts",
+    "src/show-ui.ts",
     "src/advisor.ts",
     "src/btw.ts",
     "src/elevate.ts",

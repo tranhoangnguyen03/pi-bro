@@ -58,8 +58,8 @@ When resolving backend, model, and reasoning effort:
 3. **Backend-specific normalization**: Agy selections are mapped against its installed catalog (suffixed variants, fixed-effort models); Pi selections are `<provider>/<id>` physical models resolved against your Pi registry.
 4. **Initial file creation only**: `PI_BRO_MODEL` has no effect once the settings file exists.
 
-When resolving turn count for `/show` inside Simplify:
-1. **Command argument**: an explicit count like `/show 3` or `/bro simplify show 1 query` overrides for that run.
+When resolving turn count for `/bro show`:
+1. **Command argument**: an explicit count like `/bro show 3` or `/bro show 1 query` (or `/refresh 3` inside Show) overrides for that run.
 2. **Saved setting**: `showTurns` (defaults to 1).
 
 When shaping an answer, each part has one owner:
@@ -132,13 +132,6 @@ See [feature guide](../features/architecture.md).
   scripts or loading page subresources. It sends the extracted readable text,
   including links preserved in that text, to the selected backend; it does not
   separately send the requested URL or raw page HTML.
-- **Show diagrams**: When a show reply ends in one self-contained HTML block
-  or one Mermaid sequence diagram, Bro writes a page to
-  `pi-bro-<uid>/bro-show-<hash>.html` in your system temp folder with a
-  restrictive Content-Security-Policy, and opens it in your browser only when
-  you press **O**. HTML pages run no scripts. Sequence-diagram pages run only
-  Bro's bundled Mermaid and its fixed setup script; the model's diagram text is
-  inserted as escaped text and nothing is loaded from the network. **C**
-  copies the full reply, including the diagram source.
+- **Show diagrams**: When a `/bro show` reply contains visual views (Mermaid, SVG, or HTML/CSS), Bro writes a session-scoped interactive viewer page to `pi-bro-<uid>/bro-show-<session>.html` in your system temp folder with a strict Content-Security-Policy (`script-src` restricted to Bro's bundled Mermaid and viewer controller hashes, no external network requests), and opens it in your browser only when you run `/open` or press **Ctrl+O**. View data is embedded as escaped JSON (`application/json`). Model-authored HTML and SVG views render inside `<iframe sandbox srcdoc>` with an empty `sandbox` attribute (no scripts, no same-origin access). Mermaid views render with `securityLevel: "strict"` and `htmlLabels: false`. `/copy` copies the latest summary and raw diagram blocks.
 - **Clipboard**: **C**, `/copy`, `/copy-all`, and Guided Review's Copy finding copy text to your system
   clipboard, where your operating system or clipboard manager may retain it.

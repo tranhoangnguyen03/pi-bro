@@ -1033,15 +1033,15 @@ test("Pi custom model rejects a malformed ID in place instead of throwing out of
 });
 
 
-test("Simplify is the only top-level reading workflow; source completions are nested", async () => {
+test("Simplify and Show are top-level workflows; Simplify source completions are nested", async () => {
  let cmd: any;
  await bro.default({on(){},appendEntry() {}, registerTool() {},registerCommand(_name: string,def: any){cmd=def;}});
  assert.deepEqual(cmd.getArgumentCompletions("").map((x: any)=>x.value),[
-  "architecture","simplify","guided-review","btw","elevate","remember-me","grill-me","overthink","config"
+  "architecture","simplify","show","guided-review","btw","elevate","remember-me","grill-me","overthink","config"
  ]);
- for (const retired of ["show", "text", "file", "url", "open"]) assert.equal(cmd.getArgumentCompletions(retired), null);
+ for (const retired of ["text", "file", "url", "open"]) assert.equal(cmd.getArgumentCompletions(retired), null);
+ assert.equal(cmd.getArgumentCompletions("sh")[0].value, "show");
  assert.deepEqual(cmd.getArgumentCompletions("simplify ").map((x: any) => x.value),
-  ["simplify latest", "simplify text", "simplify file", "simplify url", "simplify show"]);
- assert.equal(cmd.getArgumentCompletions("simplify sh")[0].value, "simplify show");
+  ["simplify latest", "simplify text", "simplify file", "simplify url"]);
  assert.equal(cmd.getArgumentCompletions("doc")[0].value, "doctor");
 });

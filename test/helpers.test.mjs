@@ -41,11 +41,10 @@ const {
 	TerminalConsultError,
 	captureShowTranscript,
 	extractDocumentText,
-	extractShowDiagram,
+	parseShowReply,
 	isRenderableSequence,
-	stripShowDiagramFence,
 	showEntriesForMessage,
-	writeShowDiagram,
+	writeShowViewer,
 	extractWebHtml,
 	extractWebPage,
 	formatAgyUsage,
@@ -1153,43 +1152,34 @@ await t.test("Show turn extraction and structural message filtering", () => {
 	assert.ok(imageOnlyCapture.text.includes("Only reply"), "an image-only session still has something to show");
 });
 
-await t.test("Show HTML diagram extraction, fenced formatting, and sandboxed storage", async () => {
-	assert.equal(extractShowDiagram("no fences"), undefined);
+await t.test("Show multi-view extraction, fenced formatting, and session-scoped viewer storage", async () => {
+	assert.deepEqual(parseShowReply("no fences"), { summary: "no fences", views: [] });
 	assert.deepEqual(
-		extractShowDiagram("```text\nshape\n```\n\n```html\n<div>x</div>\n```"),
-		{ kind: "html", source: "<div>x</div>" },
+		parseShowReply("Summary.\n\n```html title=\"Layout\"\n<div>x</div>\n```"),
+		{ summary: "Summary.", views: [{ kind: "html", title: "Layout", source: "<div>x</div>" }] },
 	);
-	assert.equal(stripShowDiagramFence("```html\n<div>x</div>\n```\n\ntail"), "[HTML diagram saved — press O to open]\n\ntail");
-	assert.equal(stripShowDiagramFence("```text\nshape\n```\n```html\n<div>x</div>\n```").trim(), "```text\nshape\n```\n[HTML diagram saved — press O to open]".trim());
-	assert.deepEqual(extractShowDiagram("```html  \r\n<div>crlf</div>\r\n```  "), { kind: "html", source: "<div>crlf</div>" });
 	assert.deepEqual(
-		extractShowDiagram("```html\n<div>x</div>\n```\n\n```mermaid\nsequenceDiagram\n  participant b as Browser\n  b->>a: GET /login\n  a-->>i: redirect\n```"),
-		{ kind: "mermaid", source: "sequenceDiagram\n  participant b as Browser\n  b->>a: GET /login\n  a-->>i: redirect" },
-		"the last diagram fence wins",
+		parseShowReply("```html  \r\n<div>crlf</div>\r\n```  "),
+		{ summary: "", views: [{ kind: "html", title: "View 1", source: "<div>crlf</div>" }] },
 	);
-	for (const other of ["flowchart LR\n  n1 --> n2", "stateDiagram-v2\n  a --> b", "sequenceDiagram\n  a->>b: only two"]) {
-		assert.equal(extractShowDiagram(`\`\`\`mermaid\n${other}\n\`\`\``), undefined, `${other} stays as text`);
-	}
+	const multi = parseShowReply(
+		"```html\n<div>x</div>\n```\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\n```svg title=\"Icon\"\n<svg viewBox=\"0 0 4 4\"></svg>\n```",
+	);
+	assert.equal(multi.views.length, 3);
+	assert.deepEqual(multi.views.map((v) => v.kind), ["html", "mermaid", "svg"]);
 	assert.equal(isRenderableSequence("%% note\nsequenceDiagram\n  participant a\n  actor b\n  a-)c: async"), true);
 	assert.equal(isRenderableSequence("sequenceDiagram\n  a->>+b: x\n  b--x-a: y"), false, "activation markers do not add participants");
-	assert.equal(
-		stripShowDiagramFence("intro\n\n```mermaid\nsequenceDiagram\n  participant b as Browser\n  b->>a: GET /login\n  a-->>i: redirect\n```"),
-		"intro\n\n```mermaid\nsequenceDiagram\n  participant b as Browser\n  b->>a: GET /login\n  a-->>i: redirect\n```\n[Diagram saved — press O to render]",
-		"the sequence source stays readable in the modal",
-	);
 
-	const showHtmlFirst = await writeShowDiagram({ kind: "html", source: "<div>one</div>" });
-	const showHtmlSecond = await writeShowDiagram({ kind: "html", source: "<div>two</div>" });
-	assert.notEqual(showHtmlFirst, showHtmlSecond);
-	const { readdir: showReaddir, readFile: showReadFile } = await import("node:fs/promises");
+	const showHtmlFirst = await writeShowViewer([{ kind: "html", title: "One", source: "<div>one</div>" }], { sessionKey: "helper-session" });
+	const showHtmlSecond = await writeShowViewer([{ kind: "html", title: "Two", source: "<div>two</div>" }], { sessionKey: "helper-session" });
+	assert.equal(showHtmlFirst, showHtmlSecond, "same session updates overwrite stable path");
+	const { readFile: showReadFile } = await import("node:fs/promises");
 	const showDir = showHtmlSecond.slice(0, showHtmlSecond.lastIndexOf("/"));
 	assert.ok(/pi-bro-/.test(showDir), "html files live in a per-user directory");
-	const leftover = (await showReaddir(showDir)).filter((name) => /^bro-show-[0-9a-f]{8}\.html$/.test(name));
-	assert.deepEqual(leftover, [showHtmlSecond.split("/").pop()]);
 	const saved = await showReadFile(showHtmlSecond, "utf8");
 	assert.match(saved, /Content-Security-Policy/);
-	assert.match(saved, /<div>two<\/div>/);
-	assert.ok(!(await showReaddir(showHtmlFirst.slice(0, showHtmlFirst.lastIndexOf("/")))).includes(showHtmlFirst.split("/").pop()), "keep-one cleanup");
+	assert.match(saved, /bro-views/);
+	assert.match(saved, /two/);
 });
 
 await t.test("parseShowArguments parsing of steering and requested turns", () => {

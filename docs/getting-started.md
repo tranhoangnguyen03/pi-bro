@@ -37,7 +37,7 @@ This step makes a **real model call**, which may use your provider quota or incu
 | Goal | Command |
 | --- | --- |
 | Explain the last agent reply | Open `/bro`, then run `/simplify` inside |
-| Diagram recent conversation turns | Open `/bro`, then run `/show` (after at least one turn) |
+| Diagram recent conversation turns | Run `/bro show` (or `/bro show <query>` after at least one turn) |
 | Ask a private side question | `/bro btw What is the smallest fix for that closure issue?` |
 | Get grilled on a decision | `/bro grill-me Should we split this service now or keep it in-process?` |
 | Get a private second look | `/bro overthink` (press **Ctrl+R** to run a check now) |

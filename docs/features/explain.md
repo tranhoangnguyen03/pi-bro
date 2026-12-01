@@ -28,7 +28,6 @@ next mode without saving it:
 - **C** or `/copy`: Copy the complete result
 - **R**: Retry the same captured source
 - **M**: Re-simplify the captured source in the next mode (brief → balanced → faithful → brief), without changing the saved default
-- **O**: Open the browser diagram when a `/show` result has one
 - **Esc**: Return from help to the saved result, or close (and cancel any active request)
 
 Use the single-letter shortcuts with the composer empty.

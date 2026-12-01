@@ -18,6 +18,8 @@ import { registerOverthink } from "./overthink.ts";
 import { openRememberModal } from "./remember.ts";
 import { openSimplifyWorkflow, type SimplifyState } from "./simplify-ui.ts";
 import { parseSimplifyRequest, SIMPLIFY_INPUTS } from "./simplify-engine.ts";
+import { openShowModal } from "./show-ui.ts";
+import { parseShowArguments, resolveShowThread, type ShowThread } from "./show.ts";
 import { registerAboutUserTool } from "./remember-tool.ts";
 import { parseGrillArguments, type GrillThread } from "./grill-engine.ts";
 import {
@@ -37,7 +39,7 @@ import {
 } from "./settings.ts";
 import { hasBroCustomUi } from "./ui-capabilities.ts";
 import { errorMessage, withDoctor } from "./util.ts";
-import { BTW_SESSION_ENTRY, GRILL_SESSION_ENTRY, SIMPLIFY_SESSION_ENTRY, restorePrivateBroState } from "./session-state.ts";
+import { BTW_SESSION_ENTRY, GRILL_SESSION_ENTRY, SHOW_SESSION_ENTRY, SIMPLIFY_SESSION_ENTRY, restorePrivateBroState } from "./session-state.ts";
 
 export * from "./util.ts";
 export * from "./ui-capabilities.ts";
@@ -45,6 +47,7 @@ export * from "./settings.ts";
 export * from "./sources.ts";
 export * from "./config-ui.ts";
 export * from "./show.ts";
+export * from "./show-ui.ts";
 export * from "./advisor.ts";
 export * from "./doctor.ts";
 export * from "./btw.ts";
@@ -64,7 +67,8 @@ export * from "./copy.ts";
 
 const COMMANDS = [
 	{ value: "architecture", label: "architecture", description: "Document this repository in docs/architecture/ with diagrams and an offline map" },
-	{ value: "simplify", label: "simplify", description: "Understand one source in plain words or as a diagram" },
+	{ value: "simplify", label: "simplify", description: "Understand one source in plain words" },
+	{ value: "show", label: "show", description: "Visualize recent conversation turns as interactive browser diagrams with follow-ups" },
 	{ value: "copy", label: "copy", description: "Edit, preview and copy the last assistant reply as Markdown — no model call" },
 	{ value: "doctor", label: "doctor", description: "Check whether Bro is ready" },
 	{ value: "mode", label: "mode", description: "View or choose explanation mode (brief, balanced, faithful)" },
@@ -83,12 +87,13 @@ const COMMANDS = [
 const KNOWN_ACTIONS = new Set(COMMANDS.map((command) => command.value));
 /** Top-level discovery lists Simplify once, not each source command. */
 export const FEATURED_BRO_COMMANDS = [
-	"simplify", "btw", "grill-me", "overthink", "guided-review", "elevate", "architecture", "remember-me", "config",
+	"simplify", "show", "btw", "grill-me", "overthink", "guided-review", "elevate", "architecture", "remember-me", "config",
 ] as const;
 const FEATURED_COMMANDS = new Set<string>(FEATURED_BRO_COMMANDS);
 
 export default async function bro(pi: ExtensionAPI) {
 	let simplifyState: SimplifyState = {};
+	let showThread: ShowThread | undefined;
 	let btwThread: BtwThread | undefined;
 	let grillThread: GrillThread | undefined;
 	let savedSnapshots = new Map<string, string>();
@@ -100,6 +105,12 @@ export default async function bro(pi: ExtensionAPI) {
 		if (savedSnapshots.get(type) === serialized) return;
 		pi.appendEntry(type, data);
 		savedSnapshots.set(type, serialized);
+	};
+	const saveShow = () => {
+		if (!showThread) return;
+		if (!savedSnapshots.has(SHOW_SESSION_ENTRY) &&
+			!showThread.turns.length && !showThread.draft && !showThread.transcript) return;
+		appendChanged(SHOW_SESSION_ENTRY, { thread: showThread });
 	};
 	const saveBtw = () => {
 		if (!btwThread) return;
@@ -118,6 +129,7 @@ export default async function bro(pi: ExtensionAPI) {
 		savedSnapshots = new Map();
 		const restored = restorePrivateBroState(ctx.sessionManager.getBranch(), savedSnapshots);
 		simplifyState = restored.simplify;
+		showThread = restored.show;
 		btwThread = restored.btw;
 		grillThread = restored.grill;
 	};
@@ -168,10 +180,38 @@ export default async function bro(pi: ExtensionAPI) {
 					: action === "text" && !value ? "/bro simplify latest"
 					: action === "text" ? "/bro simplify text <text>"
 					: action === "file" ? "/bro simplify file <path>"
-					: action === "url" ? "/bro simplify url <url>"
-					: action === "show" ? "/bro simplify show [n-turns] [query]" : undefined;
+					: action === "url" ? "/bro simplify url <url>" : undefined;
 				ctx.ui.notify(replacement ? `/bro ${action} moved. Use ${replacement}.`
 					: "Unknown Bro command. Use /bro help, or /bro simplify text <text> to explain pasted text.", "warning");
+				return;
+			}
+
+			if (action === "show") {
+				const parsed = parseShowArguments(value);
+				if (parsed.invalid) {
+					ctx.ui.notify("Use /bro show [n-turns] [query].", "warning");
+					return;
+				}
+				const initial = value
+					? { turns: parsed.requested === undefined ? undefined : Number(parsed.requested), steering: parsed.steering }
+					: undefined;
+				const thread = resolveShowThread(showThread);
+				showThread = thread;
+				const headlessRun = Boolean(initial) && !hasBroCustomUi(ctx);
+				try {
+					await openShowModal(ctx, thread, initial);
+					if (showThread === thread) {
+						saveShow();
+						if (headlessRun) {
+							const file = ctx.sessionManager.getSessionFile?.();
+							if (!file || !existsSync(file)) {
+								ctx.ui.notify("Show finished, but Pi has no saved session file. The result is only in memory. To keep headless results, reopen a saved Pi session before running Show.", "warning");
+							}
+						}
+					}
+				} catch (error) {
+					ctx.ui.notify(withDoctor(error), "error");
+				}
 				return;
 			}
 

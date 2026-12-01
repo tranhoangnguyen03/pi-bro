@@ -45,9 +45,9 @@ tool before giving it to Bro.
   current session — the last few turns' user and assistant messages, with
   tool calls, tool results, reasoning, and images always omitted; its shapes
   reflect what was reported in the conversation, not independent verification.
-- Diagrams open in your default browser; pressing **O** on a remote or
-  headless session with no display reports the failure instead of opening
-  anything.
+- Diagrams open in your default browser; running `/open` or pressing **Ctrl+O**
+  on a remote or headless session with no display reports the failure instead of
+  opening anything.
 - Explain keeps only the latest result in memory and does not export directly to files. Guided Review separately persists review records and captured source.
 - Guided Review is local-Pi interactive only, keeps its captured revision on reopen, and does not publish, review a branch or fetch later PR changes. See [review recovery and limits](../features/guided-review.md#if-something-goes-wrong).
 - Bro temporarily captures mouse input while its modal is open so mouse-wheel

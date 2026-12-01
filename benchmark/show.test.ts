@@ -70,31 +70,27 @@ test("diff headers and comment prose do not false-positive", () => {
 	assert.deepEqual(comments.untraceableTokens, []);
 });
 
-test("flags fence violations", () => {
-	const ok = checkShowOutput(debugging(), "```text\nshape\n```\n\n```html\n<div></div>\n```");
+test("flags fence violations while allowing multi-view Mermaid, SVG, and HTML", () => {
+	const ok = checkShowOutput(
+		debugging(),
+		'Summary.\n\n```mermaid title="Flow"\nflowchart TD\n  A --> B\n```\n\n```svg title="Diagram"\n<svg viewBox="0 0 100 50"><rect width="100" height="50"/></svg>\n```\n\n```html title="Cards"\n<div>layout</div>\n```',
+	);
 	assert.deepEqual(ok.fenceViolations, []);
 
 	assert.ok(checkShowOutput(debugging(), "```text\nunclosed").fenceViolations.includes("unbalanced fences"));
-	assert.ok(
-		checkShowOutput(debugging(), "```html\n<div></div>\n```\n\n```text\nafter\n```").fenceViolations.includes("html fence is not the last fenced block"),
+	assert.deepEqual(
+		checkShowOutput(debugging(), "```mermaid\nsequenceDiagram\n  a->>b: x\n  b->>c: y\n```").untraceableTokens,
+		[],
+		"the diagram type line is syntax",
 	);
-	assert.ok(
-		checkShowOutput(debugging(), "```html\n<div></div>\n```\n\nHope this helps!").fenceViolations.includes("trailing content after the html fence"),
-	);
-	assert.deepEqual(checkShowOutput(debugging(), "```text\nshape\n```\n\n```mermaid\nsequenceDiagram\n  participant a as App\n  a->>b: loadConfig\n  b->>c: read\n```").fenceViolations, []);
-	assert.deepEqual(checkShowOutput(debugging(), "```mermaid\nsequenceDiagram\n  a->>b: x\n  b->>c: y\n```").untraceableTokens, [], "the diagram type line is syntax");
-	for (const other of ["flowchart TD\n  n1 --> n2", "stateDiagram-v2\n  a --> b", "sequenceDiagram\n  a->>b: two parties only"]) {
-		assert.ok(checkShowOutput(debugging(), `\`\`\`mermaid\n${other}\n\`\`\``).fenceViolations.includes("mermaid is not a sequence with three or more participants"), other);
+	for (const diagram of ["flowchart TD\n  n1 --> n2", "stateDiagram-v2\n  a --> b", "sequenceDiagram\n  a->>b: two parties"]) {
+		assert.deepEqual(checkShowOutput(debugging(), `\`\`\`mermaid\n${diagram}\n\`\`\``).fenceViolations, [], `${diagram} is allowed`);
 	}
 	assert.ok(checkShowOutput(debugging(), "```mermaid\nsequenceDiagram\n  a->>b: x; style a fill:red\n  b->>c: y\n```").fenceViolations.includes("mermaid styling, links, or html labels"));
 	assert.ok(checkShowOutput(debugging(), "```mermaid\nsequenceDiagram\n  a->>b: <b>x</b>\n  b->>c: y\n```").fenceViolations.includes("mermaid styling, links, or html labels"));
-	assert.ok(
-		checkShowOutput(debugging(), "```mermaid\nsequenceDiagram\n  participant a as App\n  a->>b: loadConfig\n  b->>c: read\n```\n\n```html\n<div></div>\n```").fenceViolations.includes("more than one diagram fence"),
-	);
-	assert.ok(
-		checkShowOutput(debugging(), "```mermaid\nsequenceDiagram\n  participant a as App\n  a->>b: loadConfig\n  b->>c: read\n```\n\n```text\nafter\n```").fenceViolations.includes("mermaid fence is not the last fenced block"),
-	);
 	assert.ok(checkShowOutput(debugging(), "```html\n<script>x()</script>\n```").fenceViolations.includes("script or mermaid inside the html fence"));
+	assert.ok(checkShowOutput(debugging(), "```svg\n<svg><script>x()</script></svg>\n```").fenceViolations.includes("script or mermaid inside the svg fence"));
+	assert.ok(checkShowOutput(debugging(), "```svg\n<div>not svg</div>\n```").fenceViolations.includes("svg fence missing <svg> root element"));
 	assert.ok(
 		checkShowOutput(debugging(), "```\nsequenceDiagram\n    participant User\n```").fenceViolations.includes("untagged mermaid-like fence"),
 	);
@@ -103,6 +99,8 @@ test("flags fence violations", () => {
 			"html fence references external resources",
 		),
 	);
+	const tooMany = Array.from({ length: 5 }, (_, i) => `\`\`\`mermaid title="V${i}"\nflowchart LR\n  A-->B\n\`\`\``).join("\n\n");
+	assert.ok(checkShowOutput(debugging(), tooMany).fenceViolations.includes("too many visual views (max 4)"));
 });
 
 test("flags malformed diff fences", () => {
