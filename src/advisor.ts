@@ -138,43 +138,82 @@ function advisorContentText(content: unknown, resolvedToolCallIds: ReadonlySet<s
 	return parts.join("\n").trim();
 }
 
-function renderAdvisorMessage(message: AdvisorMessageLike, resolvedToolCallIds: ReadonlySet<string>): string {
+// Hard character budget for the serialized context snapshot. Sessions under this limit pass through
+// untouched; oversized sessions are deterministically compacted (older tool outputs first, then
+// older turns) so massive transcripts cannot stall or silently truncate the executor's question.
+export const MAX_ADVISOR_SNAPSHOT_CHARS = 120_000;
+const RECENT_PROTECTED_ENTRIES = 4;
+
+type SnapshotEntry = {
+	kind: "user" | "assistant" | "toolResult" | "bashExecution" | "compaction" | "branch_summary" | "custom_message";
+	header: string;
+	body: string;
+	isError?: boolean;
+	compacted?: boolean;
+};
+
+function clipMiddle(text: string, head: number, tail: number): { text: string; clipped: boolean } {
+	const minSavings = 48;
+	if (text.length <= head + tail + minSavings) return { text, clipped: false };
+	const omitted = text.length - head - tail;
+	return {
+		text: `${text.slice(0, head)} … [omitted ${omitted} chars — inspect source if needed] … ${text.slice(-tail)}`,
+		clipped: true,
+	};
+}
+
+function renderSnapshotEntry(entry: SnapshotEntry): string {
+	return entry.body ? `${entry.header}\n${entry.body}` : entry.header;
+}
+
+function renderAdvisorMessageEntry(message: AdvisorMessageLike, resolvedToolCallIds: ReadonlySet<string>): SnapshotEntry | undefined {
 	if (message.role === "user") {
-		const text = advisorContentText(message.content, resolvedToolCallIds);
-		return text ? `## user\n${text}` : "";
+		const body = advisorContentText(message.content, resolvedToolCallIds);
+		return body ? { kind: "user", header: "## user", body } : undefined;
 	}
 	if (message.role === "assistant") {
-		const text = advisorContentText(message.content, resolvedToolCallIds);
-		return text ? `## assistant\n${text}` : "";
+		const body = advisorContentText(message.content, resolvedToolCallIds);
+		return body ? { kind: "assistant", header: "## assistant", body } : undefined;
 	}
 	if (message.role === "toolResult") {
 		const name = typeof message.toolName === "string" ? message.toolName : "(unknown)";
 		const id = typeof message.toolCallId === "string" ? message.toolCallId : undefined;
 		const header = `## tool result${id ? ` [#${id}]` : ""}: ${name}${message.isError ? " · error" : ""}`;
-		const text = advisorContentText(message.content, resolvedToolCallIds);
-		return text ? `${header}\n${text}` : header;
+		const body = advisorContentText(message.content, resolvedToolCallIds);
+		return { kind: "toolResult", header, body, isError: Boolean(message.isError) };
 	}
 	if (message.role === "bashExecution") {
-		// Reuse Pi's own AgentMessage -> LLM conversion instead of hand-rolling one: it already
-		// drops a command run with the `!!` prefix (excludeFromContext) and formats the rest exactly
-		// as Pi's own context builder would, so a `!`-run command an executor can see is not silently
-		// missing from what the advisor sees.
 		const [converted] = convertToLlm([message as AdvisorAgentMessage]);
-		if (!converted) return "";
-		const text = advisorContentText(converted.content, resolvedToolCallIds);
-		return text ? `## bash execution\n${text}` : "";
+		if (!converted) return undefined;
+		const body = advisorContentText(converted.content, resolvedToolCallIds);
+		return body ? { kind: "bashExecution", header: "## bash execution", body } : undefined;
 	}
-	return "";
+	return undefined;
 }
 
-export function buildAdvisorSnapshot(ctx: ExtensionContext, pi: ExtensionAPI): { text: string; hadCompaction: boolean } {
-	const systemPrompt = ctx.getSystemPrompt().trim();
+function assembleSnapshot(systemPrompt: string, toolsSection: string, conversationSection: string): string {
+	return `## Executor's system instructions\n\n${systemPrompt ? advisorQuoted(systemPrompt) : "(none)"}\n\n## Executor's active tools\n\n${toolsSection}\n\n## Conversation so far (message text is quoted as JSON strings; includes tool calls and results, correlated by call id; image and reasoning content is noted but omitted; the still-pending advisor call for this very consultation is omitted)\n\n${conversationSection}`;
+}
+
+export type AdvisorSnapshotResult = {
+	text: string;
+	hadCompaction: boolean;
+	broTruncated: boolean;
+	rawChars: number;
+	compactedEntries: number;
+	omittedEntries: number;
+};
+
+export function buildAdvisorSnapshot(
+	ctx: ExtensionContext,
+	pi: ExtensionAPI,
+	maxChars = MAX_ADVISOR_SNAPSHOT_CHARS,
+): AdvisorSnapshotResult {
+	const rawSystemPrompt = ctx.getSystemPrompt().trim();
 
 	const activeToolNames = new Set(pi.getActiveTools().filter((name) => name !== ADVISOR_TOOL_NAME));
 	const tools = pi.getAllTools().filter((tool) => activeToolNames.has(tool.name)).sort((a, b) => a.name.localeCompare(b.name));
-	// No truncation of tool descriptions: Bro imposes no size cap on the snapshot (see the design
-	// doc) and an arbitrary slice would silently drop part of a tool's actual behavior contract.
-	const toolsSection = tools.length
+	const fullToolsSection = tools.length
 		? tools.map((tool) => `- ${tool.name}: ${tool.description.replace(/\s+/g, " ").trim()}`).join("\n")
 		: "(none)";
 
@@ -186,34 +225,122 @@ export function buildAdvisorSnapshot(ctx: ExtensionContext, pi: ExtensionAPI): {
 		if (message.role === "toolResult" && typeof message.toolCallId === "string") resolvedToolCallIds.add(message.toolCallId);
 	}
 
-	const lines: string[] = [];
-	// Tracked from the actual entry type, not a substring search over the rendered snapshot text --
-	// free-text content (a file the executor read, a pasted paragraph) is JSON-quoted but not
-	// stripped of "#", so a substring check could be forged by source data that happens to contain
-	// the literal heading text. Only a real `compaction` entry may set this.
+	const items: SnapshotEntry[] = [];
+	// Tracked from the actual entry type, not a substring search over the rendered snapshot text.
 	let hadCompaction = false;
 	for (const entry of entries) {
 		if (entry.type === "message") {
-			const rendered = renderAdvisorMessage(entry.message as AdvisorMessageLike, resolvedToolCallIds);
-			if (rendered) lines.push(rendered);
+			const rendered = renderAdvisorMessageEntry(entry.message as AdvisorMessageLike, resolvedToolCallIds);
+			if (rendered) items.push(rendered);
 		} else if (entry.type === "compaction") {
-			// buildContextEntries() already includes every real entry after the compaction point;
-			// the summary is all there is to represent for what it replaced.
 			hadCompaction = true;
-			lines.push(`## compacted earlier context\n${advisorQuoted(entry.summary)}`);
+			items.push({ kind: "compaction", header: "## compacted earlier context", body: advisorQuoted(entry.summary) });
 		} else if (entry.type === "branch_summary") {
-			lines.push(`## abandoned branch summary\n${advisorQuoted(entry.summary)}`);
+			items.push({ kind: "branch_summary", header: "## abandoned branch summary", body: advisorQuoted(entry.summary) });
 		} else if (entry.type === "custom_message") {
-			const text = advisorContentText(entry.content, resolvedToolCallIds);
-			if (text) lines.push(`## extension message: ${entry.customType}\n${text}`);
+			const body = advisorContentText(entry.content, resolvedToolCallIds);
+			if (body) items.push({ kind: "custom_message", header: `## extension message: ${entry.customType}`, body });
 		}
-		// "custom" entries (including our own advisor activation/steering state) are intentionally
-		// skipped — they never participate in LLM context and must not leak into the snapshot either.
 	}
-	const conversationSection = lines.length ? lines.join("\n\n") : "(no conversation content captured)";
 
-	const text = `## Executor's system instructions\n\n${systemPrompt ? advisorQuoted(systemPrompt) : "(none)"}\n\n## Executor's active tools\n\n${toolsSection}\n\n## Conversation so far (message text is quoted as JSON strings; includes tool calls and results, correlated by call id; image and reasoning content is noted but omitted; the still-pending advisor call for this very consultation is omitted)\n\n${conversationSection}`;
-	return { text, hadCompaction };
+	const fullConversation = items.length ? items.map(renderSnapshotEntry).join("\n\n") : "(no conversation content captured)";
+	const fullText = assembleSnapshot(rawSystemPrompt, fullToolsSection, fullConversation);
+	const rawChars = fullText.length;
+
+	if (rawChars <= maxChars) {
+		return { text: fullText, hadCompaction, broTruncated: false, rawChars, compactedEntries: 0, omittedEntries: 0 };
+	}
+
+	// Pass 1: compact verbose tool descriptions and extreme system prompts.
+	let systemPrompt = rawSystemPrompt;
+	const sysCap = Math.max(1_000, Math.min(24_000, Math.floor(maxChars * 0.2)));
+	if (systemPrompt.length > sysCap) {
+		systemPrompt = clipMiddle(systemPrompt, Math.floor(sysCap * 0.65), Math.floor(sysCap * 0.3)).text;
+	}
+	const toolsSection = tools.length
+		? tools
+				.map((tool) => {
+					const desc = tool.description.replace(/\s+/g, " ").trim();
+					return `- ${tool.name}: ${desc.length > 160 ? `${desc.slice(0, 159).trimEnd()}…` : desc}`;
+				})
+				.join("\n")
+		: "(none)";
+
+	const working = items.map((item) => ({ ...item }));
+	const protectedStart = Math.max(0, working.length - RECENT_PROTECTED_ENTRIES);
+	const currentText = () =>
+		assembleSnapshot(systemPrompt, toolsSection, working.length ? working.map(renderSnapshotEntry).join("\n\n") : "(no conversation content captured)");
+
+	// Pass 2: compact older oversized tool results first (preserving short errors and tool call linkage).
+	if (currentText().length > maxChars) {
+		for (let i = 0; i < protectedStart; i++) {
+			const entry = working[i]!;
+			if (entry.kind !== "toolResult") continue;
+			if (entry.isError && entry.body.length <= 800) continue;
+			if (entry.body.length > 1_200) {
+				const clipped = clipMiddle(entry.body, 600, 400);
+				if (clipped.clipped) {
+					entry.body = clipped.text;
+					entry.compacted = true;
+				}
+			}
+		}
+	}
+
+	// Pass 3: compact older large assistant/user/custom/bash entries (e.g. pasted logs).
+	if (currentText().length > maxChars) {
+		for (let i = 0; i < protectedStart; i++) {
+			const entry = working[i]!;
+			if (entry.kind === "compaction" || entry.kind === "branch_summary" || entry.kind === "toolResult") continue;
+			if (entry.body.length > 2_000) {
+				const clipped = clipMiddle(entry.body, 800, 600);
+				if (clipped.clipped) {
+					entry.body = clipped.text;
+					entry.compacted = true;
+				}
+			}
+		}
+	}
+
+	// Pass 4: if still over budget (extreme sessions), drop oldest entries from the front and report honestly.
+	let omittedEntries = 0;
+	let candidate = currentText();
+	if (candidate.length > maxChars && working.length > 1) {
+		const noticeFor = (count: number) =>
+			`## [Bro compacted snapshot: omitted ${count} older entr${count === 1 ? "y" : "ies"}; earlier constraints or outputs may not appear below]`;
+		while (working.length > 1 && candidate.length > maxChars) {
+			working.shift();
+			omittedEntries += 1;
+			const conv = `${noticeFor(omittedEntries)}\n\n${working.map(renderSnapshotEntry).join("\n\n")}`;
+			candidate = assembleSnapshot(systemPrompt, toolsSection, conv);
+		}
+	}
+
+	// Final guard: if even the remaining entry exceeds maxChars, clip its body to honor the cap.
+	if (candidate.length > maxChars && working.length === 1) {
+		const excess = candidate.length - maxChars;
+		const entry = working[0]!;
+		const target = Math.max(200, entry.body.length - excess - 64);
+		const clipped = clipMiddle(entry.body, Math.floor(target * 0.6), Math.floor(target * 0.35));
+		if (clipped.clipped) {
+			entry.body = clipped.text;
+			entry.compacted = true;
+		}
+		const prefix = omittedEntries > 0
+			? `## [Bro compacted snapshot: omitted ${omittedEntries} older entr${omittedEntries === 1 ? "y" : "ies"}; earlier constraints or outputs may not appear below]\n\n`
+			: "";
+		candidate = assembleSnapshot(systemPrompt, toolsSection, `${prefix}${renderSnapshotEntry(entry)}`);
+	}
+
+	const compactedEntries = working.filter((entry) => entry.compacted).length;
+	return {
+		text: candidate,
+		hadCompaction,
+		broTruncated: true,
+		rawChars,
+		compactedEntries,
+		omittedEntries,
+	};
 }
 
 const MAX_ADVISOR_ACTIVITY_LINES = 4;
@@ -224,6 +351,7 @@ function advisorActivityPreview(label: string): string {
 }
 
 export type AdvisorActivityCallback = (label: string, timestamp: number) => void;
+export type AdvisorPreflightCallback = (info: { durationMs: number; cached: boolean }) => void;
 
 export class TerminalConsultError extends Error {
 	readonly status: "failure" | "cancelled" | "timeout";
@@ -242,14 +370,16 @@ export async function runAdvisorConsultation(
 	killEscalationMs = 5_000,
 	onActivity?: AdvisorActivityCallback,
 	deadlineMs?: number,
+	onPreflight?: AdvisorPreflightCallback,
 ): Promise<string> {
 	const outcome = await executeBackend(
 		{ feature: "advisor", prompt, access: "workspace-full", cwd },
 		selection,
 		signal,
-		onActivity
+		onActivity || onPreflight
 			? (progress) => {
-					if (progress.kind === "activity") onActivity(progress.label, progress.timestamp);
+					if (progress.kind === "activity") onActivity?.(progress.label, progress.timestamp);
+					else if (progress.kind === "preflight") onPreflight?.({ durationMs: progress.durationMs, cached: progress.cached });
 				}
 			: undefined,
 		{ killEscalationMs, deadlineMs },
@@ -265,6 +395,8 @@ export type AdvisorConsult = (
 	signal: AbortSignal,
 	killEscalationMs?: number,
 	onActivity?: AdvisorActivityCallback,
+	deadlineMs?: number,
+	onPreflight?: AdvisorPreflightCallback,
 ) => Promise<string>;
 export type AdvisorToolDetails = {
 	status: "investigating" | "done";
@@ -273,11 +405,18 @@ export type AdvisorToolDetails = {
 	model?: string;
 	effort?: string;
 	durationMs?: number;
+	snapshotMs?: number;
+	preflightMs?: number;
+	preflightCached?: boolean;
+	firstActivityMs?: number;
 	cwd?: string;
 	steeringIncluded?: boolean;
 	steeringSources?: { durable: boolean; session: boolean };
 	snapshotChars?: number;
-	broTruncated?: false;
+	rawSnapshotChars?: number;
+	broTruncated?: boolean;
+	compactedEntries?: number;
+	omittedEntries?: number;
 	omissions?: string;
 	// Real backend-reported activity for this consultation, bounded to the last 4 labels.
 	activity?: string[];
@@ -287,7 +426,14 @@ export type AdvisorToolDetails = {
 	activityCount?: number;
 };
 export type AdvisorProgressCallback = (details: AdvisorToolDetails) => void;
-export type AdvisorRunResult = { advice: string; durationMs: number; activityCount: number };
+export type AdvisorRunResult = {
+	advice: string;
+	durationMs: number;
+	activityCount: number;
+	firstActivityMs?: number;
+	preflightMs?: number;
+	preflightCached?: boolean;
+};
 
 // Bursts of chunked NDJSON activity events are coalesced to this cadence so a fast stream of tool
 // calls/text deltas doesn't flood onProgress; the 1s elapsed-time heartbeat below is unaffected and
@@ -312,6 +458,9 @@ export async function runAdvisor(
 	const activity: string[] = [];
 	let totalActivityCount = 0;
 	let lastActivityAt: number | undefined;
+	let firstActivityMs: number | undefined;
+	let preflightMs: number | undefined;
+	let preflightCached: boolean | undefined;
 	let lastActivityEmitAt = 0;
 	let pendingActivityTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -321,6 +470,8 @@ export async function runAdvisor(
 		activity: [...activity],
 		lastActivityAt,
 		activityCount: totalActivityCount,
+		...(firstActivityMs !== undefined ? { firstActivityMs } : {}),
+		...(preflightMs !== undefined ? { preflightMs, preflightCached } : {}),
 	});
 	const emitRunning = () => onProgress?.(running());
 	emitRunning();
@@ -336,6 +487,7 @@ export async function runAdvisor(
 	const onActivity: AdvisorActivityCallback = (label, timestamp) => {
 		const normalized = label.replace(/\s+/g, " ").trim();
 		if (!normalized) return;
+		if (firstActivityMs === undefined) firstActivityMs = Math.max(0, timestamp - startedAt);
 		activity.push(normalized);
 		if (activity.length > MAX_ADVISOR_ACTIVITY_LINES) activity.splice(0, activity.length - MAX_ADVISOR_ACTIVITY_LINES);
 		totalActivityCount += 1;
@@ -356,12 +508,22 @@ export async function runAdvisor(
 			pendingActivityTimer.unref?.();
 		}
 	};
+	const onPreflight: AdvisorPreflightCallback = (info) => {
+		preflightMs = info.durationMs;
+		preflightCached = info.cached;
+	};
 
 	try {
-		const advice = await consult(prompt, selection, cwd, signal, undefined, onActivity);
+		const advice = await consult(prompt, selection, cwd, signal, undefined, onActivity, undefined, onPreflight);
 		// `totalActivityCount` is read directly here rather than from the last onProgress snapshot,
 		// which may lag behind by up to `activityThrottleMs` -- the final count must be exact.
-		return { advice, durationMs: Date.now() - startedAt, activityCount: totalActivityCount };
+		return {
+			advice,
+			durationMs: Date.now() - startedAt,
+			activityCount: totalActivityCount,
+			...(firstActivityMs !== undefined ? { firstActivityMs } : {}),
+			...(preflightMs !== undefined ? { preflightMs, preflightCached } : {}),
+		};
 	} finally {
 		if (progressTimer) clearInterval(progressTimer);
 		stopActivityThrottle();
@@ -401,6 +563,7 @@ export function registerAdvisorTool(pi: ExtensionAPI): void {
 			),
 		}),
 		async execute(_toolCallId, params, signal, onUpdate, ctx) {
+			const toolStartedAt = Date.now();
 			// The in-process Pi backend needs the host registry; publish it before any consultation.
 			setPiHostContext(ctx);
 			const state = resolveAdvisorState(ctx.sessionManager.getBranch());
@@ -408,7 +571,9 @@ export function registerAdvisorTool(pi: ExtensionAPI): void {
 			const settings = await readSettings();
 			const selection = selectionForCapability(settings, "advisor");
 			const backend = selection.backend ?? "agy";
+			const snapshotStartedAt = Date.now();
 			const snapshot = buildAdvisorSnapshot(ctx, pi);
+			const snapshotMs = Date.now() - snapshotStartedAt;
 			const prompt = buildAdvisorPrompt({ durable: durableSteering, session: state.steering }, snapshot.text, params?.question);
 			const hasDurable = Boolean(durableSteering.trim());
 			const hasSession = Boolean(state.steering.trim());
@@ -436,6 +601,7 @@ export function registerAdvisorTool(pi: ExtensionAPI): void {
 						ctx.ui.setStatus(ADVISOR_STATUS_BAR_KEY, label);
 					},
 				);
+				const totalDurationMs = Date.now() - toolStartedAt;
 				const effort = selection.effort ?? "model default";
 				const omissions = `image/reasoning bodies omitted when present; ${snapshot.hadCompaction ? "Pi compaction summaries replace earlier turns" : "no Pi compaction summary present"}`;
 				const details: AdvisorToolDetails = {
@@ -444,19 +610,25 @@ export function registerAdvisorTool(pi: ExtensionAPI): void {
 					backend,
 					model: selection.model,
 					effort,
-					durationMs: run.durationMs,
+					durationMs: totalDurationMs,
+					snapshotMs,
+					...(run.preflightMs !== undefined ? { preflightMs: run.preflightMs, preflightCached: run.preflightCached } : {}),
+					...(run.firstActivityMs !== undefined ? { firstActivityMs: run.firstActivityMs } : {}),
 					cwd: ctx.cwd,
 					steeringIncluded: hasDurable || hasSession,
 					steeringSources: { durable: hasDurable, session: hasSession },
 					snapshotChars: snapshot.text.length,
-					broTruncated: false,
+					rawSnapshotChars: snapshot.rawChars,
+					broTruncated: snapshot.broTruncated,
+					compactedEntries: snapshot.compactedEntries,
+					omittedEntries: snapshot.omittedEntries,
 					omissions,
 					// run.activityCount is the exact final total; lastProgress's may lag behind by up to
 					// the activity throttle window.
 					activityCount: run.activityCount,
 				};
 				// The backend qualifier appears only off Agy, keeping the Agy header concise.
-				const header = `Bro advisor · ${backend === "agy" ? "" : `backend: ${backend} · `}model: ${selection.model} · effort: ${effort} · ${Math.ceil(run.durationMs / 1_000)}s`;
+				const header = `Bro advisor · ${backend === "agy" ? "" : `backend: ${backend} · `}model: ${selection.model} · effort: ${effort} · ${Math.ceil(totalDurationMs / 1_000)}s`;
 				const steeringSummary = hasDurable && hasSession
 					? "included (durable+session)"
 					: hasDurable
@@ -464,7 +636,10 @@ export function registerAdvisorTool(pi: ExtensionAPI): void {
 						: hasSession
 							? "included"
 							: "none";
-				const context = `Context · cwd: ${JSON.stringify(ctx.cwd)} · steering: ${steeringSummary} · snapshot: ${snapshot.text.length} chars · Bro truncation: none · omissions: ${omissions}`;
+				const truncationSummary = snapshot.broTruncated
+					? `compacted ${snapshot.compactedEntries} entries, omitted ${snapshot.omittedEntries} older entries (${snapshot.rawChars} → ${snapshot.text.length} chars)`
+					: "none";
+				const context = `Context · cwd: ${JSON.stringify(ctx.cwd)} · steering: ${steeringSummary} · snapshot: ${snapshot.text.length} chars · Bro truncation: ${truncationSummary} · omissions: ${omissions}`;
 				return { content: [{ type: "text", text: `${header}\n${context}\n\n${run.advice}` }], details };
 			} finally {
 				ctx.ui.setStatus(ADVISOR_STATUS_BAR_KEY, undefined);

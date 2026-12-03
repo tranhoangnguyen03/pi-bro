@@ -154,6 +154,11 @@ test("advisor prompt separates human steering, snapshot, and question into label
 	assert.match(prompt, /not independently verified by you/);
 	assert.match(prompt, /## Executor's question/);
 	assert.match(prompt, /Is this abstraction justified\?/);
+	assert.ok(prompt.indexOf("## Executor's question") < prompt.indexOf("## Context snapshot from the executor's session"),
+		"question must precede the snapshot so backend truncation cannot drop it");
+	assert.ok(prompt.indexOf("## Output contract") < prompt.indexOf("## Context snapshot from the executor's session"),
+		"decision output contract must precede the snapshot");
+	assert.match(prompt, /\*\*Proceed\*\*.*\*\*Change course\*\*.*\*\*Check first\*\*/);
 	assert.match(prompt, /real tool access in this workspace/);
 	assert.match(prompt, /do not edit files or otherwise implement the change yourself/);
 });

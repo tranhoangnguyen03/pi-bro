@@ -123,7 +123,7 @@ test("claude advisor: workspace-full fresh argv in workspace cwd, activity-only 
 			);
 			assert.deepEqual(outcome, { status: "success", text: "Advice: ship it" });
 			assert.deepEqual(
-				progress.map((p) => (p.kind === "activity" ? p.label : `text:${p.text}`)),
+				progress.filter((p) => p.kind !== "preflight").map((p) => (p.kind === "activity" ? p.label : `text:${p.text}`)),
 				["Looking at the plan", "Read"],
 			);
 			assert.deepEqual(await args(binDir), [

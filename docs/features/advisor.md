@@ -22,9 +22,18 @@ presence, and backend compatibility (for Agy, a minimum CLI version with an
 - **Automatic context, no prep needed**: the executor does not need to assemble
   a summary. Bro captures a harness-neutral snapshot — the executor's system
   instructions, its active tools, and the conversation so far including tool
-  calls and results — and sends it, along with an optional `question` the
-  executor may pass, to a **fresh, standalone process of the selected
-  backend** for every consultation. Nothing is resumed or reused across calls.
+  calls and results — and places the executor's optional `question` and a
+  verdict-first output contract (**Proceed**, **Change course**, or **Check
+  first**) ahead of the snapshot so backend truncation cannot drop the question.
+  Sessions up to 120,000 characters pass through untouched; oversized sessions are
+  deterministically compacted (older large tool results first, then older large
+  turns, dropping oldest entries with an explicit notice only on extreme
+  overflow) and reported in the provenance header. Every consultation runs in a
+  **fresh, standalone process of the selected backend** — nothing is resumed or
+  reused across calls. Successful CLI subscription preflight checks are cached
+  in memory for 10 minutes per non-secret profile/executable/cwd key (always
+  bypassed by `/bro doctor`, never caching failures, and evicted on classified
+  auth/subscription errors).
 - **Snapshot first, workspace tools when needed**: the advisor process has real
   tool access in the workspace with permissions auto-approved — there is no
   enforced read-only isolation. It is instructed to rely on the captured
@@ -59,7 +68,8 @@ presence, and backend compatibility (for Agy, a minimum CLI version with an
   reported: Read src/app.ts (2s ago)`, or "awaiting first activity" before
   anything arrives. Expanding a running consultation shows up to the last 4
   reported activity lines. The returned answer starts with backend, model,
-  effort, duration, workspace, steering presence, snapshot size, and known
-  omission/compaction notes; the advisor's complete answer follows unchanged.
+  effort, duration, workspace, steering presence, snapshot size, Bro compaction
+  status, and known omission/compaction notes (with phase timings in tool
+  details); the advisor's complete answer follows unchanged.
 - **Model/effort**: resolved the same way as explain/show/btw, through
   `/bro config` (shared default or per-capability override).

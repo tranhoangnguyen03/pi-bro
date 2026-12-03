@@ -165,7 +165,7 @@ test("codex advisor: workspace-full fresh argv in workspace cwd, activity-only p
 				);
 				assert.deepEqual(outcome, { status: "success", text: "Final advisor recommendation." });
 				assert.deepEqual(
-					progress.map((p) => (p.kind === "activity" ? p.label : `text:${p.text}`)),
+					progress.filter((p) => p.kind !== "preflight").map((p) => (p.kind === "activity" ? p.label : `text:${p.text}`)),
 					[
 						"command_execution git status",
 						"command_execution git status",

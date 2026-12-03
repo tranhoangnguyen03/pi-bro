@@ -270,7 +270,7 @@ async function checkCliVersion(pi: ExtensionAPI, binary: string, displayName: st
 async function checkClaudeAuth(pi: ExtensionAPI, signal: AbortSignal): Promise<string> {
 	const auth = resolveCliChildAuth("claude");
 	if (auth.subscription) {
-		const outcome = await verifyCliSubscription("claude", auth.env, signal, 5_000, 15_000);
+		const outcome = await verifyCliSubscription("claude", auth.env, signal, 5_000, 15_000, undefined, { bypassCache: true });
 		if (outcome) throw new Error("message" in outcome ? outcome.message : "Unexpected subscription preflight outcome");
 		return "subscription login verified (not a model request or account identity check)";
 	}
@@ -290,7 +290,7 @@ async function checkClaudeAuth(pi: ExtensionAPI, signal: AbortSignal): Promise<s
 async function checkCodexAuth(pi: ExtensionAPI, signal: AbortSignal, cwd: string): Promise<string> {
 	const auth = resolveCliChildAuth("codex");
 	if (auth.subscription) {
-		const outcome = await verifyCliSubscription("codex", auth.env, signal, 5_000, 15_000, cwd);
+		const outcome = await verifyCliSubscription("codex", auth.env, signal, 5_000, 15_000, cwd, { bypassCache: true });
 		if (outcome) throw new Error("message" in outcome ? outcome.message : "Unexpected subscription preflight outcome");
 		return "ChatGPT login and built-in OpenAI provider route verified (not a model request or billing proof)";
 	}

@@ -15,7 +15,10 @@ export type BackendSelection =
 	| { backend: "codex"; model: string; effort?: (typeof CODEX_EFFORTS)[number] }
 	| { backend: "pi"; model: string; effort?: (typeof PI_EFFORTS)[number] };
 export type BackendContinuation = { id: string };
-export type BackendProgress = { kind: "text"; text: string } | { kind: "activity"; label: string; timestamp: number; tool?: string };
+export type BackendProgress =
+	| { kind: "text"; text: string }
+	| { kind: "activity"; label: string; timestamp: number; tool?: string }
+	| { kind: "preflight"; durationMs: number; cached: boolean };
 export type BackendOnProgress = (progress: BackendProgress) => void;
 
 /** BTW reports a tool name/type, not a command, argument, or assistant message.

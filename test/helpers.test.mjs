@@ -1561,6 +1561,53 @@ await t.test("Regression: hadCompaction must come from the actual entry type, ne
 
 });
 
+await t.test("buildAdvisorSnapshot: bounds oversized snapshots deterministically, compacts old tool results first, and reports omissions honestly", async () => {
+	const bigLog = "L".repeat(8_000);
+	const recentText = "RECENT_CRITICAL_FINDING";
+	const earlyConstraint = "EARLY_USER_CONSTRAINT";
+	const bigCtx = {
+		getSystemPrompt: () => "S".repeat(500),
+		sessionManager: {
+			buildContextEntries: () => [
+				{ type: "message", message: { role: "user", content: earlyConstraint } },
+				{ type: "message", message: { role: "toolResult", toolName: "bash", toolCallId: "t1", isError: false, content: bigLog } },
+				{ type: "message", message: { role: "toolResult", toolName: "bash", toolCallId: "t2", isError: true, content: "SHORT_ERROR_KEEP" } },
+				{ type: "message", message: { role: "assistant", content: "step 1" } },
+				{ type: "message", message: { role: "user", content: "step 2" } },
+				{ type: "message", message: { role: "assistant", content: "step 3" } },
+				{ type: "message", message: { role: "user", content: recentText } },
+			],
+		},
+	};
+	const fakePi = { getActiveTools: () => ["read"], getAllTools: () => [{ name: "read", description: "Read files." }] };
+
+	// Under cap: unchanged, broTruncated = false.
+	const full = buildAdvisorSnapshot(bigCtx, fakePi, 50_000);
+	assert.equal(full.broTruncated, false);
+	assert.equal(full.compactedEntries, 0);
+	assert.equal(full.omittedEntries, 0);
+	assert.equal(full.rawChars, full.text.length);
+
+	// Moderate cap: compacts old huge toolResult while keeping short error, early user constraint, and recent turn.
+	const compacted = buildAdvisorSnapshot(bigCtx, fakePi, 4_000);
+	assert.equal(compacted.broTruncated, true);
+	assert.ok(compacted.text.length <= 4_000, `expected <= 4000, got ${compacted.text.length}`);
+	assert.ok(compacted.compactedEntries >= 1);
+	assert.equal(compacted.omittedEntries, 0);
+	assert.ok(compacted.text.includes(earlyConstraint), "early user constraint preserved when compacting tool results suffices");
+	assert.ok(compacted.text.includes("SHORT_ERROR_KEEP"), "short error result preserved");
+	assert.ok(compacted.text.includes(recentText), "newest turn preserved");
+	assert.match(compacted.text, /\[omitted \d+ chars/);
+
+	// Tight cap: drops oldest entries and reports omission honestly.
+	const tight = buildAdvisorSnapshot(bigCtx, fakePi, 1_500);
+	assert.equal(tight.broTruncated, true);
+	assert.ok(tight.text.length <= 1_500, `expected <= 1500, got ${tight.text.length}`);
+	assert.ok(tight.omittedEntries >= 1);
+	assert.match(tight.text, /Bro compacted snapshot: omitted \d+ older entr/);
+	assert.ok(tight.text.includes(recentText), "newest turn survives extreme overflow");
+});
+
 // advisorFlagErrorHint: an old agy CLI rejects --input-format with Go's flag-package usage dump
 // and no terminal result event -- must become an actionable version hint, not a bare "no result".
 await t.test("advisorFlagErrorHint: an old agy CLI rejects --input-format with Go's flag-package usage dump", async (t) => {

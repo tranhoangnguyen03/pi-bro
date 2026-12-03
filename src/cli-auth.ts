@@ -222,6 +222,35 @@ async function inspectCodexSubscriptionRoute(
 }
 
 // Only a deliberate subscription choice gets an auth-method preflight.
+const SUBSCRIPTION_CACHE_TTL_MS = 10 * 60 * 1_000;
+const subscriptionCache = new Map<string, number>();
+
+// Keyed only by non-secret profile/executable/cwd identity, never credential values.
+function subscriptionCacheKey(backend: CliAuthBackend, env: NodeJS.ProcessEnv, cwd?: string): string {
+  const profile = backend === "claude" ? (env.CLAUDE_CONFIG_DIR ?? "") : (env.CODEX_HOME ?? "");
+  const pathEnv = env.PATH ?? "";
+  return JSON.stringify([backend, profile, pathEnv, backend === "codex" ? (cwd ?? "") : ""]);
+}
+
+export function clearCliSubscriptionCache(): void {
+  subscriptionCache.clear();
+}
+
+export function invalidateCliSubscriptionCache(backend: CliAuthBackend, env: NodeJS.ProcessEnv, cwd?: string): void {
+  subscriptionCache.delete(subscriptionCacheKey(backend, env, cwd));
+}
+
+// Only evict cached preflight on classified auth/subscription failures, never quota/timeout/cancel/transport.
+export function isAuthSubscriptionFailure(message: string): boolean {
+  if (/quota|rate limit|weekly limit|5-hour limit|timed out|canceled|cancelled/i.test(message)) return false;
+  return /\b401\b|unauthoriz|not logged in|please log in|sign in|authentication|auth_error|invalid.?token|expired.?token|subscription|login required/i.test(message);
+}
+
+export type VerifyCliSubscriptionOptions = {
+  bypassCache?: boolean;
+  onPreflight?: (info: { durationMs: number; cached: boolean }) => void;
+};
+
 // CLI status is not proof of account identity or a paid model call.
 export async function verifyCliSubscription(
   backend: CliAuthBackend,
@@ -230,8 +259,19 @@ export async function verifyCliSubscription(
   killEscalationMs: number,
   deadlineMs: number,
   cwd?: string,
+  options?: VerifyCliSubscriptionOptions,
 ): Promise<BackendOutcome | undefined> {
   if (signal.aborted) return { status: "cancelled", message: "Canceled." };
+  const startedAt = Date.now();
+  const key = subscriptionCacheKey(backend, env, cwd);
+  if (!options?.bypassCache) {
+    const expiresAt = subscriptionCache.get(key);
+    if (expiresAt !== undefined && expiresAt > startedAt) {
+      options?.onPreflight?.({ durationMs: 0, cached: true });
+      return undefined;
+    }
+    if (expiresAt !== undefined) subscriptionCache.delete(key);
+  }
   const label = backend === "claude" ? "Claude Code" : "Codex";
   const args = backend === "claude" ? ["auth", "status"] : ["login", "status"];
   const { child, attempt, diagnostics } = startCliAttempt(backend, args,
@@ -255,7 +295,11 @@ export async function verifyCliSubscription(
       " did not confirm subscription login in the selected profile. Run `" + command +
       "` with that " + profile + " and sign in to the intended subscription; Bro will not switch to API billing." };
   }
-  return backend === "codex"
-    ? inspectCodexSubscriptionRoute(env, cwd, signal, deadlineMs, killEscalationMs)
+  const routeProblem = backend === "codex"
+    ? await inspectCodexSubscriptionRoute(env, cwd, signal, deadlineMs, killEscalationMs)
     : undefined;
+  if (routeProblem) return routeProblem;
+  subscriptionCache.set(key, Date.now() + SUBSCRIPTION_CACHE_TTL_MS);
+  options?.onPreflight?.({ durationMs: Date.now() - startedAt, cached: false });
+  return undefined;
 }

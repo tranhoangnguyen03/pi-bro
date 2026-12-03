@@ -412,7 +412,7 @@ export async function openGuidedReview(
 										step: "receive",
 										detail: `Receiving response · ${progress.text.length.toLocaleString()} chars`,
 									};
-								} else panel.notice = progress.label;
+								} else if (progress.kind === "activity") panel.notice = progress.label;
 								changed();
 								tui.requestRender();
 							},

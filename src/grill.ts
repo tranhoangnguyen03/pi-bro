@@ -171,6 +171,7 @@ export async function openGrillModal(
                 if (event.tool) phase = `Last tool: ${event.tool}`;
                 return;
               }
+              if (event.kind !== "text") return;
               phase = turn ? "Receiving next question" : "Receiving decision brief";
               if (turn) pendingTurn!.answer = event.text;
               else pendingSummary = event.text;

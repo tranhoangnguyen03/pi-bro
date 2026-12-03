@@ -7,7 +7,14 @@ import { join } from "node:path";
 import test from "node:test";
 import { withFakeExecutables } from "./test-fake-exec.ts";
 import { execute, stopActiveBackendExecutions } from "../src/backend.ts";
-import { codexSubscriptionRouteProblem, isSubscriptionStatus, resolveCliChildAuth } from "../src/cli-auth.ts";
+import {
+  clearCliSubscriptionCache,
+  codexSubscriptionRouteProblem,
+  isAuthSubscriptionFailure,
+  isSubscriptionStatus,
+  resolveCliChildAuth,
+  verifyCliSubscription,
+} from "../src/cli-auth.ts";
 import { doctorReport } from "../src/doctor.ts";
 import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
@@ -231,4 +238,63 @@ sleep 30
     const outcome = await pending;
     assert.equal(outcome.status, "cancelled");
   }, { env: { PI_BRO_CLAUDE_AUTH_SOURCE: "inherit" } });
+});
+
+test("subscription preflight caches successful checks, respects bypassCache, and evicts only on auth failure", async () => {
+  clearCliSubscriptionCache();
+  await withFakeExecutables({ claude: `#!/bin/sh
+if [ "$1" = "auth" ]; then
+  echo x >> "$BIN_DIR/auth-checks"
+  echo '{"loggedIn":true,"authMethod":"claude.ai"}'
+  exit 0
+fi
+cat >/dev/null
+if [ -f "$BIN_DIR/fail-auth" ]; then
+  echo '{"type":"result","subtype":"success","is_error":true,"result":"401 unauthorized: please log in"}'
+  exit 0
+fi
+if [ -f "$BIN_DIR/fail-quota" ]; then
+  echo '{"type":"result","subtype":"success","is_error":true,"result":"You have hit your 5-hour limit"}'
+  exit 0
+fi
+echo '{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_turn","terminal_reason":"completed","result":"ok"}'
+` }, async bin => {
+    const authFile = join(bin, "auth-checks");
+    const preflights: Array<{ durationMs: number; cached: boolean }> = [];
+    const onProgress = (p: { kind: string; durationMs?: number; cached?: boolean }) => {
+      if (p.kind === "preflight") preflights.push({ durationMs: p.durationMs!, cached: p.cached! });
+    };
+    // First call runs preflight live; second call hits cache.
+    const r1 = await execute(request, claude, new AbortController().signal, onProgress);
+    const r2 = await execute(request, claude, new AbortController().signal, onProgress);
+    assert.equal(r1.status, "success");
+    assert.equal(r2.status, "success");
+    assert.equal((await readFile(authFile, "utf8")).trim().split("\n").length, 1, "second call must reuse cached preflight");
+    assert.equal(preflights[0]?.cached, false);
+    assert.equal(preflights[1]?.cached, true);
+
+    // Quota failure does NOT evict the cached preflight.
+    await writeFile(join(bin, "fail-quota"), "1");
+    const rQuota = await execute(request, claude, new AbortController().signal, onProgress);
+    assert.equal(rQuota.status, "failure");
+    assert.equal(isAuthSubscriptionFailure(rQuota.message), false);
+    await rm(join(bin, "fail-quota"));
+    await execute(request, claude, new AbortController().signal, onProgress);
+    assert.equal((await readFile(authFile, "utf8")).trim().split("\n").length, 1, "quota error must not evict subscription cache");
+
+    // Classified auth failure DOES evict the cached preflight so the next call re-verifies.
+    await writeFile(join(bin, "fail-auth"), "1");
+    const rAuth = await execute(request, claude, new AbortController().signal, onProgress);
+    assert.equal(rAuth.status, "failure");
+    await rm(join(bin, "fail-auth"));
+    await execute(request, claude, new AbortController().signal, onProgress);
+    assert.equal((await readFile(authFile, "utf8")).trim().split("\n").length, 2, "auth error must evict subscription cache");
+
+    // bypassCache (used by /bro doctor) always runs live.
+    const auth = resolveCliChildAuth("claude");
+    const live = await verifyCliSubscription("claude", auth.env, new AbortController().signal, 5_000, 15_000, undefined, { bypassCache: true });
+    assert.equal(live, undefined);
+    assert.equal((await readFile(authFile, "utf8")).trim().split("\n").length, 3, "bypassCache must run live preflight");
+  }, { env: { PI_BRO_CLAUDE_AUTH_SOURCE: "subscription", CLAUDE_CONFIG_DIR: "/tmp/test-cache-profile" } });
+  clearCliSubscriptionCache();
 });
