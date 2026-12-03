@@ -107,98 +107,138 @@ function advisorQuoted(text: string): string {
 	return JSON.stringify(text);
 }
 
+// Hard character budget for the serialized context snapshot. Sessions under this limit pass through
+// untouched; oversized sessions are deterministically compacted (older tool outputs first, then
+// older turns, then oversized recent bodies, then metadata, then middle turns) so massive
+// transcripts cannot stall or silently truncate the executor's question.
+export const MAX_ADVISOR_SNAPSHOT_CHARS = 120_000;
+const RECENT_PROTECTED_ENTRIES = 4;
+
+type SnapshotPart =
+	| { kind: "text"; text: string; clipped?: { head: string; tail: string; omitted: number } }
+	| { kind: "raw"; text: string };
+
+type SnapshotEntry = {
+	kind: "user" | "assistant" | "toolResult" | "bashExecution" | "compaction" | "branch_summary" | "custom_message";
+	header: string;
+	parts: SnapshotPart[];
+	isError?: boolean;
+	compacted?: boolean;
+};
+
 // `resolvedToolCallIds` lets a still-pending bro_advisor call (the one currently in flight for this
 // very consultation, which by definition has no result yet) be dropped instead of rendered as an
 // orphaned, unresolved call — a past, completed bro_advisor call is unaffected and renders normally.
-function advisorContentText(content: unknown, resolvedToolCallIds: ReadonlySet<string>): string {
+function advisorContentParts(content: unknown, resolvedToolCallIds: ReadonlySet<string>): SnapshotPart[] {
 	if (typeof content === "string") {
 		const text = content.trim();
-		return text ? advisorQuoted(text) : "";
+		return text ? [{ kind: "text", text }] : [];
 	}
-	if (!Array.isArray(content)) return "";
-	const parts: string[] = [];
+	if (!Array.isArray(content)) return [];
+	const parts: SnapshotPart[] = [];
 	for (const part of content) {
 		if (!part || typeof part !== "object") continue;
 		const type = (part as { type?: string }).type;
 		if (type === "text" && typeof (part as { text?: unknown }).text === "string") {
 			const text = (part as { text: string }).text.trim();
-			if (text) parts.push(advisorQuoted(text));
+			if (text) parts.push({ kind: "text", text });
 		} else if (type === "image") {
-			parts.push("[image omitted]");
+			parts.push({ kind: "raw", text: "[image omitted]" });
 		} else if (type === "thinking") {
-			parts.push("[reasoning omitted]");
+			parts.push({ kind: "raw", text: "[reasoning omitted]" });
 		} else if (type === "toolCall") {
 			const call = part as { id?: unknown; name?: unknown; arguments?: unknown };
 			const id = typeof call.id === "string" ? call.id : undefined;
 			const name = typeof call.name === "string" ? call.name : "(unknown)";
 			if (name === ADVISOR_TOOL_NAME && (!id || !resolvedToolCallIds.has(id))) continue;
-			parts.push(`[tool call${id ? ` #${id}` : ""}] ${name}(${JSON.stringify(call.arguments ?? {})})`);
+			parts.push({ kind: "raw", text: `[tool call${id ? ` #${id}` : ""}] ${name}(${JSON.stringify(call.arguments ?? {})})` });
 		}
 	}
-	return parts.join("\n").trim();
+	return parts;
 }
 
-// Hard character budget for the serialized context snapshot. Sessions under this limit pass through
-// untouched; oversized sessions are deterministically compacted (older tool outputs first, then
-// older turns) so massive transcripts cannot stall or silently truncate the executor's question.
-export const MAX_ADVISOR_SNAPSHOT_CHARS = 120_000;
-const RECENT_PROTECTED_ENTRIES = 4;
+// Safe UTF-16 boundary slicing so we never split a surrogate pair.
+function safeSliceStart(text: string, len: number): string {
+	if (len <= 0) return "";
+	if (len >= text.length) return text;
+	const code = text.charCodeAt(len - 1);
+	return code >= 0xd800 && code <= 0xdbff ? text.slice(0, len - 1) : text.slice(0, len);
+}
 
-type SnapshotEntry = {
-	kind: "user" | "assistant" | "toolResult" | "bashExecution" | "compaction" | "branch_summary" | "custom_message";
-	header: string;
-	body: string;
-	isError?: boolean;
-	compacted?: boolean;
-};
+function safeSliceEnd(text: string, len: number): string {
+	if (len <= 0) return "";
+	if (len >= text.length) return text;
+	const start = text.length - len;
+	const code = text.charCodeAt(start);
+	return code >= 0xdc00 && code <= 0xdfff ? text.slice(start + 1) : text.slice(start);
+}
 
-function clipMiddle(text: string, head: number, tail: number): { text: string; clipped: boolean } {
-	const minSavings = 48;
-	if (text.length <= head + tail + minSavings) return { text, clipped: false };
-	const omitted = text.length - head - tail;
-	return {
-		text: `${text.slice(0, head)} … [omitted ${omitted} chars — inspect source if needed] … ${text.slice(-tail)}`,
-		clipped: true,
-	};
+// Renders a content part while keeping every quoted text block 100% valid JSON and placing Bro's
+// omission marker *outside* JSON quotes so it can never be confused with source text.
+function renderSnapshotPart(part: SnapshotPart): string {
+	if (part.kind === "raw") return part.text;
+	if (!part.clipped) return advisorQuoted(part.text);
+	const { head, tail, omitted } = part.clipped;
+	const marker = `[omitted ${omitted} chars — inspect source if needed]`;
+	if (!head && !tail) return marker;
+	if (!tail) return `${advisorQuoted(head)}\n${marker}`;
+	if (!head) return `${marker}\n${advisorQuoted(tail)}`;
+	return `${advisorQuoted(head)}\n${marker}\n${advisorQuoted(tail)}`;
 }
 
 function renderSnapshotEntry(entry: SnapshotEntry): string {
-	return entry.body ? `${entry.header}\n${entry.body}` : entry.header;
+	if (!entry.parts.length) return entry.header;
+	return `${entry.header}\n${entry.parts.map(renderSnapshotPart).join("\n")}`;
+}
+
+function clipTextPart(part: Extract<SnapshotPart, { kind: "text" }>, headChars: number, tailChars: number): boolean {
+	const currentLen = renderSnapshotPart(part).length;
+	const raw = part.text;
+	const head = safeSliceStart(raw, headChars);
+	const tail = safeSliceEnd(raw, tailChars);
+	const omitted = raw.length - head.length - tail.length;
+	if (omitted <= 0) return false;
+	const next: Extract<SnapshotPart, { kind: "text" }> = { kind: "text", text: raw, clipped: { head, tail, omitted } };
+	if (renderSnapshotPart(next).length >= currentLen) return false;
+	part.clipped = next.clipped;
+	return true;
 }
 
 function renderAdvisorMessageEntry(message: AdvisorMessageLike, resolvedToolCallIds: ReadonlySet<string>): SnapshotEntry | undefined {
 	if (message.role === "user") {
-		const body = advisorContentText(message.content, resolvedToolCallIds);
-		return body ? { kind: "user", header: "## user", body } : undefined;
+		const parts = advisorContentParts(message.content, resolvedToolCallIds);
+		return parts.length ? { kind: "user", header: "## user", parts } : undefined;
 	}
 	if (message.role === "assistant") {
-		const body = advisorContentText(message.content, resolvedToolCallIds);
-		return body ? { kind: "assistant", header: "## assistant", body } : undefined;
+		const parts = advisorContentParts(message.content, resolvedToolCallIds);
+		return parts.length ? { kind: "assistant", header: "## assistant", parts } : undefined;
 	}
 	if (message.role === "toolResult") {
 		const name = typeof message.toolName === "string" ? message.toolName : "(unknown)";
 		const id = typeof message.toolCallId === "string" ? message.toolCallId : undefined;
 		const header = `## tool result${id ? ` [#${id}]` : ""}: ${name}${message.isError ? " · error" : ""}`;
-		const body = advisorContentText(message.content, resolvedToolCallIds);
-		return { kind: "toolResult", header, body, isError: Boolean(message.isError) };
+		const parts = advisorContentParts(message.content, resolvedToolCallIds);
+		return { kind: "toolResult", header, parts, isError: Boolean(message.isError) };
 	}
 	if (message.role === "bashExecution") {
 		const [converted] = convertToLlm([message as AdvisorAgentMessage]);
 		if (!converted) return undefined;
-		const body = advisorContentText(converted.content, resolvedToolCallIds);
-		return body ? { kind: "bashExecution", header: "## bash execution", body } : undefined;
+		const parts = advisorContentParts(converted.content, resolvedToolCallIds);
+		return parts.length ? { kind: "bashExecution", header: "## bash execution", parts } : undefined;
 	}
 	return undefined;
 }
 
-function assembleSnapshot(systemPrompt: string, toolsSection: string, conversationSection: string): string {
-	return `## Executor's system instructions\n\n${systemPrompt ? advisorQuoted(systemPrompt) : "(none)"}\n\n## Executor's active tools\n\n${toolsSection}\n\n## Conversation so far (message text is quoted as JSON strings; includes tool calls and results, correlated by call id; image and reasoning content is noted but omitted; the still-pending advisor call for this very consultation is omitted)\n\n${conversationSection}`;
+function assembleSnapshot(systemSection: string, toolsSection: string, conversationSection: string): string {
+	return `## Executor's system instructions\n\n${systemSection}\n\n## Executor's active tools\n\n${toolsSection}\n\n## Conversation so far (message text is quoted as JSON strings; includes tool calls and results, correlated by call id; image and reasoning content is noted but omitted; the still-pending advisor call for this very consultation is omitted)\n\n${conversationSection}`;
 }
 
 export type AdvisorSnapshotResult = {
 	text: string;
 	hadCompaction: boolean;
+	compactionSummaryPreserved: boolean;
 	broTruncated: boolean;
+	compactedMetadata: boolean;
 	rawChars: number;
 	compactedEntries: number;
 	omittedEntries: number;
@@ -210,6 +250,7 @@ export function buildAdvisorSnapshot(
 	maxChars = MAX_ADVISOR_SNAPSHOT_CHARS,
 ): AdvisorSnapshotResult {
 	const rawSystemPrompt = ctx.getSystemPrompt().trim();
+	const fullSystemSection = rawSystemPrompt ? advisorQuoted(rawSystemPrompt) : "(none)";
 
 	const activeToolNames = new Set(pi.getActiveTools().filter((name) => name !== ADVISOR_TOOL_NAME));
 	const tools = pi.getAllTools().filter((tool) => activeToolNames.has(tool.name)).sort((a, b) => a.name.localeCompare(b.name));
@@ -234,112 +275,237 @@ export function buildAdvisorSnapshot(
 			if (rendered) items.push(rendered);
 		} else if (entry.type === "compaction") {
 			hadCompaction = true;
-			items.push({ kind: "compaction", header: "## compacted earlier context", body: advisorQuoted(entry.summary) });
+			items.push({ kind: "compaction", header: "## compacted earlier context", parts: [{ kind: "text", text: entry.summary }] });
 		} else if (entry.type === "branch_summary") {
-			items.push({ kind: "branch_summary", header: "## abandoned branch summary", body: advisorQuoted(entry.summary) });
+			items.push({ kind: "branch_summary", header: "## abandoned branch summary", parts: [{ kind: "text", text: entry.summary }] });
 		} else if (entry.type === "custom_message") {
-			const body = advisorContentText(entry.content, resolvedToolCallIds);
-			if (body) items.push({ kind: "custom_message", header: `## extension message: ${entry.customType}`, body });
+			const parts = advisorContentParts(entry.content, resolvedToolCallIds);
+			if (parts.length) items.push({ kind: "custom_message", header: `## extension message: ${entry.customType}`, parts });
 		}
 	}
 
-	const fullConversation = items.length ? items.map(renderSnapshotEntry).join("\n\n") : "(no conversation content captured)";
-	const fullText = assembleSnapshot(rawSystemPrompt, fullToolsSection, fullConversation);
+	const renderedEntries = items.map(renderSnapshotEntry);
+	const fullConversation = renderedEntries.length ? renderedEntries.join("\n\n") : "(no conversation content captured)";
+	const fullText = assembleSnapshot(fullSystemSection, fullToolsSection, fullConversation);
 	const rawChars = fullText.length;
 
 	if (rawChars <= maxChars) {
-		return { text: fullText, hadCompaction, broTruncated: false, rawChars, compactedEntries: 0, omittedEntries: 0 };
+		return {
+			text: fullText,
+			hadCompaction,
+			compactionSummaryPreserved: hadCompaction,
+			broTruncated: false,
+			compactedMetadata: false,
+			rawChars,
+			compactedEntries: 0,
+			omittedEntries: 0,
+		};
 	}
 
-	// Pass 1: compact verbose tool descriptions and extreme system prompts.
-	let systemPrompt = rawSystemPrompt;
-	const sysCap = Math.max(1_000, Math.min(24_000, Math.floor(maxChars * 0.2)));
-	if (systemPrompt.length > sysCap) {
-		systemPrompt = clipMiddle(systemPrompt, Math.floor(sysCap * 0.65), Math.floor(sysCap * 0.3)).text;
-	}
-	const toolsSection = tools.length
-		? tools
-				.map((tool) => {
-					const desc = tool.description.replace(/\s+/g, " ").trim();
-					return `- ${tool.name}: ${desc.length > 160 ? `${desc.slice(0, 159).trimEnd()}…` : desc}`;
-				})
-				.join("\n")
-		: "(none)";
+	// Track live serialized lengths incrementally so compaction is O(n) instead of quadratic.
+	let systemSection = fullSystemSection;
+	let toolsSection = fullToolsSection;
+	let compactedMetadata = false;
+	const baseOverhead = assembleSnapshot("", "", "").length;
+	const lengths = renderedEntries.map((r) => r.length);
+	let convChars = lengths.length ? lengths.reduce((sum, l) => sum + l, 0) + (lengths.length - 1) * 2 : "(no conversation content captured)".length;
+	const totalChars = () => baseOverhead + systemSection.length + toolsSection.length + convChars;
 
-	const working = items.map((item) => ({ ...item }));
-	const protectedStart = Math.max(0, working.length - RECENT_PROTECTED_ENTRIES);
-	const currentText = () =>
-		assembleSnapshot(systemPrompt, toolsSection, working.length ? working.map(renderSnapshotEntry).join("\n\n") : "(no conversation content captured)");
+	const updateEntryLen = (index: number) => {
+		const nextLen = renderSnapshotEntry(items[index]!).length;
+		convChars += nextLen - lengths[index]!;
+		lengths[index] = nextLen;
+	};
 
-	// Pass 2: compact older oversized tool results first (preserving short errors and tool call linkage).
-	if (currentText().length > maxChars) {
-		for (let i = 0; i < protectedStart; i++) {
-			const entry = working[i]!;
-			if (entry.kind !== "toolResult") continue;
-			if (entry.isError && entry.body.length <= 800) continue;
-			if (entry.body.length > 1_200) {
-				const clipped = clipMiddle(entry.body, 600, 400);
-				if (clipped.clipped) {
-					entry.body = clipped.text;
-					entry.compacted = true;
-				}
-			}
+	const compactEntryText = (index: number, minLen: number, head: number, tail: number) => {
+		const entry = items[index]!;
+		let changed = false;
+		for (const part of entry.parts) {
+			if (part.kind !== "text") continue;
+			if (renderSnapshotPart(part).length <= minLen) continue;
+			if (clipTextPart(part, head, tail)) changed = true;
 		}
-	}
-
-	// Pass 3: compact older large assistant/user/custom/bash entries (e.g. pasted logs).
-	if (currentText().length > maxChars) {
-		for (let i = 0; i < protectedStart; i++) {
-			const entry = working[i]!;
-			if (entry.kind === "compaction" || entry.kind === "branch_summary" || entry.kind === "toolResult") continue;
-			if (entry.body.length > 2_000) {
-				const clipped = clipMiddle(entry.body, 800, 600);
-				if (clipped.clipped) {
-					entry.body = clipped.text;
-					entry.compacted = true;
-				}
-			}
-		}
-	}
-
-	// Pass 4: if still over budget (extreme sessions), drop oldest entries from the front and report honestly.
-	let omittedEntries = 0;
-	let candidate = currentText();
-	if (candidate.length > maxChars && working.length > 1) {
-		const noticeFor = (count: number) =>
-			`## [Bro compacted snapshot: omitted ${count} older entr${count === 1 ? "y" : "ies"}; earlier constraints or outputs may not appear below]`;
-		while (working.length > 1 && candidate.length > maxChars) {
-			working.shift();
-			omittedEntries += 1;
-			const conv = `${noticeFor(omittedEntries)}\n\n${working.map(renderSnapshotEntry).join("\n\n")}`;
-			candidate = assembleSnapshot(systemPrompt, toolsSection, conv);
-		}
-	}
-
-	// Final guard: if even the remaining entry exceeds maxChars, clip its body to honor the cap.
-	if (candidate.length > maxChars && working.length === 1) {
-		const excess = candidate.length - maxChars;
-		const entry = working[0]!;
-		const target = Math.max(200, entry.body.length - excess - 64);
-		const clipped = clipMiddle(entry.body, Math.floor(target * 0.6), Math.floor(target * 0.35));
-		if (clipped.clipped) {
-			entry.body = clipped.text;
+		if (changed) {
 			entry.compacted = true;
+			updateEntryLen(index);
 		}
-		const prefix = omittedEntries > 0
-			? `## [Bro compacted snapshot: omitted ${omittedEntries} older entr${omittedEntries === 1 ? "y" : "ies"}; earlier constraints or outputs may not appear below]\n\n`
-			: "";
-		candidate = assembleSnapshot(systemPrompt, toolsSection, `${prefix}${renderSnapshotEntry(entry)}`);
+	};
+
+	const protectedStart = Math.max(0, items.length - RECENT_PROTECTED_ENTRIES);
+
+	// Pass 1: compact older oversized tool results first (stop as soon as under budget; keep short errors).
+	for (let i = 0; i < protectedStart && totalChars() > maxChars; i++) {
+		const entry = items[i]!;
+		if (entry.kind !== "toolResult") continue;
+		const minLen = entry.isError ? 1_600 : 1_000;
+		compactEntryText(i, minLen, 500, 300);
 	}
 
-	const compactedEntries = working.filter((entry) => entry.compacted).length;
+	// Pass 2: compact older oversized assistant/user/custom/bash text blocks (preserving [tool call #id] lines).
+	for (let i = 0; i < protectedStart && totalChars() > maxChars; i++) {
+		const entry = items[i]!;
+		if (entry.kind === "compaction" || entry.kind === "branch_summary" || entry.kind === "toolResult") continue;
+		compactEntryText(i, 1_800, 700, 500);
+	}
+
+	// Pass 3: compact oversized bodies inside the recent protected window BEFORE dropping any turns.
+	for (let i = protectedStart; i < items.length && totalChars() > maxChars; i++) {
+		const entry = items[i]!;
+		if (entry.kind === "compaction" || entry.kind === "branch_summary") continue;
+		compactEntryText(i, 2_400, 1_000, 700);
+	}
+
+	// Pass 4: compact system instructions and tool descriptions only if still over budget.
+	if (totalChars() > maxChars) {
+		const sysBudget = Math.max(400, Math.min(24_000, Math.floor(maxChars * 0.2)));
+		if (systemSection.length > sysBudget && rawSystemPrompt) {
+			const part: Extract<SnapshotPart, { kind: "text" }> = { kind: "text", text: rawSystemPrompt };
+			const innerBudget = Math.max(120, Math.floor(sysBudget * 0.7));
+			if (clipTextPart(part, Math.floor(innerBudget * 0.65), Math.floor(innerBudget * 0.3))) {
+				systemSection = renderSnapshotPart(part);
+				compactedMetadata = true;
+			}
+		}
+	}
+	if (totalChars() > maxChars && tools.length) {
+		const toolsBudget = Math.max(300, Math.min(24_000, Math.floor(maxChars * 0.2)));
+		if (toolsSection.length > toolsBudget) {
+			const shortLines = tools.map((tool) => {
+				const desc = tool.description.replace(/\s+/g, " ").trim();
+				return `- ${tool.name}: ${desc.length > 120 ? `${desc.slice(0, 119).trimEnd()}…` : desc}`;
+			});
+			let candidate = shortLines.join("\n");
+			if (candidate.length > toolsBudget) {
+				// Aggregate cap: list tool names within budget + count of remaining tools.
+				const kept: string[] = [];
+				let used = 0;
+				const suffixReserve = 48;
+				for (const tool of tools) {
+					const line = `- ${tool.name}`;
+					if (used + line.length + 1 > toolsBudget - suffixReserve) break;
+					kept.push(line);
+					used += line.length + 1;
+				}
+				const hidden = tools.length - kept.length;
+				candidate = hidden > 0
+					? `${kept.join("\n")}${kept.length ? "\n" : ""}[${hidden} more active tool${hidden === 1 ? "" : "s"} omitted for snapshot budget]`
+					: kept.join("\n");
+			}
+			if (candidate.length < toolsSection.length) {
+				toolsSection = candidate;
+				compactedMetadata = true;
+			}
+		}
+	}
+
+	// Pass 5 (O(n) middle-out dropping): preserve the latest compaction summary, the first user
+	// message (original task), and the newest turns; drop middle entries using precomputed lengths.
+	let keptIndices = items.map((_, i) => i);
+	let omittedEntries = 0;
+	let cutPosition = 0;
+	if (totalChars() > maxChars && items.length > 1) {
+		const pinned = new Set<number>();
+		const firstUser = items.findIndex((e) => e.kind === "user");
+		if (firstUser >= 0) pinned.add(firstUser);
+		let lastCompaction = -1;
+		for (let i = items.length - 1; i >= 0; i--) {
+			if (items[i]!.kind === "compaction") { lastCompaction = i; break; }
+		}
+		if (lastCompaction >= 0) pinned.add(lastCompaction);
+		pinned.add(items.length - 1);
+
+		// Drop order: unpinned middle entries (oldest first), then older pinned entries if still over budget.
+		const dropOrder: number[] = [];
+		for (let i = 0; i < items.length; i++) {
+			if (!pinned.has(i)) dropOrder.push(i);
+		}
+		for (let i = 0; i < items.length - 1; i++) {
+			if (pinned.has(i)) dropOrder.push(i);
+		}
+
+		const dropped = new Set<number>();
+		const noticeOverhead = 128; // conservative reservation for the omission banner
+		let remainingConv = convChars + noticeOverhead;
+		const fixedOverhead = baseOverhead + systemSection.length + toolsSection.length;
+		for (const idx of dropOrder) {
+			if (fixedOverhead + remainingConv <= maxChars) break;
+			if (items.length - dropped.size <= 1) break;
+			dropped.add(idx);
+			remainingConv -= lengths[idx]! + 2;
+		}
+		omittedEntries = dropped.size;
+		if (omittedEntries > 0) {
+			keptIndices = [];
+			cutPosition = -1;
+			for (let i = 0; i < items.length; i++) {
+				if (dropped.has(i)) {
+					if (cutPosition === -1) cutPosition = keptIndices.length;
+				} else {
+					keptIndices.push(i);
+				}
+			}
+		}
+	}
+
+	const buildFinal = (): string => {
+		const blocks = keptIndices.map((i) => renderSnapshotEntry(items[i]!));
+		if (omittedEntries > 0) {
+			const notice = `## [Bro compacted snapshot: omitted ${omittedEntries} earlier entr${omittedEntries === 1 ? "y" : "ies"}; some earlier context may not appear]`;
+			const pos = cutPosition >= 0 && cutPosition <= blocks.length ? cutPosition : 0;
+			blocks.splice(pos, 0, notice);
+		}
+		return assembleSnapshot(systemSection, toolsSection, blocks.length ? blocks.join("\n\n") : "(no conversation content captured)");
+	};
+
+	let candidate = buildFinal();
+
+	// Final strict cap guard: trim remaining oversized text parts (largest first) or metadata until <= maxChars.
+	if (candidate.length > maxChars) {
+		const textRefs: Array<{ entryIdx: number; part: Extract<SnapshotPart, { kind: "text" }> }> = [];
+		for (const idx of keptIndices) {
+			for (const part of items[idx]!.parts) {
+				if (part.kind === "text") textRefs.push({ entryIdx: idx, part });
+			}
+		}
+		textRefs.sort((a, b) => renderSnapshotPart(b.part).length - renderSnapshotPart(a.part).length);
+		for (const ref of textRefs) {
+			if (candidate.length <= maxChars) break;
+			const excess = candidate.length - maxChars;
+			const curLen = renderSnapshotPart(ref.part).length;
+			const target = Math.max(40, Math.floor((curLen - excess - 64) * 0.7));
+			if (clipTextPart(ref.part, Math.floor(target * 0.6), Math.floor(target * 0.35))) {
+				items[ref.entryIdx]!.compacted = true;
+				candidate = buildFinal();
+			}
+		}
+	}
+	if (candidate.length > maxChars) {
+		// Last-resort hard trim on metadata if empty conversation + huge system/tools exceeded a tiny cap.
+		const excess = candidate.length - maxChars;
+		if (toolsSection.length > 64) {
+			toolsSection = `${safeSliceStart(toolsSection, Math.max(24, toolsSection.length - excess - 32))}… [tools truncated]`;
+			compactedMetadata = true;
+			candidate = buildFinal();
+		}
+		if (candidate.length > maxChars && systemSection.length > 64) {
+			systemSection = `${advisorQuoted(safeSliceStart(rawSystemPrompt, Math.max(24, Math.floor((systemSection.length - (candidate.length - maxChars) - 48) * 0.7))))}\n[system prompt truncated]`;
+			compactedMetadata = true;
+			candidate = buildFinal();
+		}
+	}
+
+	const keptSet = new Set(keptIndices);
+	const compactedEntries = keptIndices.filter((i) => items[i]!.compacted).length;
+	const compactionSummaryPreserved = hadCompaction && keptIndices.some((i) => items[i]!.kind === "compaction");
 	return {
 		text: candidate,
 		hadCompaction,
+		compactionSummaryPreserved,
 		broTruncated: true,
+		compactedMetadata,
 		rawChars,
 		compactedEntries,
-		omittedEntries,
+		omittedEntries: omittedEntries + (items.length - keptSet.size - omittedEntries),
 	};
 }
 
@@ -603,7 +769,12 @@ export function registerAdvisorTool(pi: ExtensionAPI): void {
 				);
 				const totalDurationMs = Date.now() - toolStartedAt;
 				const effort = selection.effort ?? "model default";
-				const omissions = `image/reasoning bodies omitted when present; ${snapshot.hadCompaction ? "Pi compaction summaries replace earlier turns" : "no Pi compaction summary present"}`;
+				const compactionNote = !snapshot.hadCompaction
+					? "no Pi compaction summary present"
+					: snapshot.compactionSummaryPreserved
+						? "Pi compaction summaries replace earlier turns"
+						: "Pi compaction summary was omitted for snapshot budget";
+				const omissions = `image/reasoning bodies omitted when present; ${compactionNote}`;
 				const details: AdvisorToolDetails = {
 					...lastProgress,
 					status: "done",
@@ -636,8 +807,12 @@ export function registerAdvisorTool(pi: ExtensionAPI): void {
 						: hasSession
 							? "included"
 							: "none";
+				const truncationParts: string[] = [];
+				if (snapshot.compactedEntries > 0) truncationParts.push(`compacted ${snapshot.compactedEntries} entries`);
+				if (snapshot.omittedEntries > 0) truncationParts.push(`omitted ${snapshot.omittedEntries} entries`);
+				if (snapshot.compactedMetadata) truncationParts.push("shortened system/tools metadata");
 				const truncationSummary = snapshot.broTruncated
-					? `compacted ${snapshot.compactedEntries} entries, omitted ${snapshot.omittedEntries} older entries (${snapshot.rawChars} → ${snapshot.text.length} chars)`
+					? `${truncationParts.join(", ") || "compacted"} (${snapshot.rawChars} → ${snapshot.text.length} chars)`
 					: "none";
 				const context = `Context · cwd: ${JSON.stringify(ctx.cwd)} · steering: ${steeringSummary} · snapshot: ${snapshot.text.length} chars · Bro truncation: ${truncationSummary} · omissions: ${omissions}`;
 				return { content: [{ type: "text", text: `${header}\n${context}\n\n${run.advice}` }], details };

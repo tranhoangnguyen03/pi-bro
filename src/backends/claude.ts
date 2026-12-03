@@ -153,15 +153,16 @@ export async function executeClaude(
 		if (stopped) return stopped;
 		const partialText = partial || undefined;
 		if (terminalError) {
-			if (auth.subscription && isAuthSubscriptionFailure(terminalError)) invalidateCliSubscriptionCache("claude", auth.env);
+			if (auth.subscription && isAuthSubscriptionFailure(`${terminalError}\n${diagnostics.stderr}`)) invalidateCliSubscriptionCache("claude", auth.env);
 			return { status: "failure", message: withDoctor(terminalError), partialText };
 		}
 		if (code !== 0) {
 			const msg = cliExitFailure("Claude", action, diagnostics.stderr);
-			if (auth.subscription && isAuthSubscriptionFailure(diagnostics.stderr || msg)) invalidateCliSubscriptionCache("claude", auth.env);
+			if (auth.subscription && isAuthSubscriptionFailure(`${diagnostics.stderr}\n${msg}`)) invalidateCliSubscriptionCache("claude", auth.env);
 			return { status: "failure", message: msg, partialText };
 		}
 		if (final === undefined) {
+			if (auth.subscription && isAuthSubscriptionFailure(diagnostics.stderr)) invalidateCliSubscriptionCache("claude", auth.env);
 			return { status: "failure", message: withDoctor(`Claude exited without a result event${diagnostics.stderr.trim() ? `: ${diagnostics.stderr.trim()}` : "."}`), partialText };
 		}
 		const text = final.trim();

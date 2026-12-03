@@ -24,16 +24,17 @@ presence, and backend compatibility (for Agy, a minimum CLI version with an
   instructions, its active tools, and the conversation so far including tool
   calls and results — and places the executor's optional `question` and a
   verdict-first output contract (**Proceed**, **Change course**, or **Check
-  first**) ahead of the snapshot so backend truncation cannot drop the question.
+  first**) ahead of the snapshot so backend tail truncation cannot drop the question.
   Sessions up to 120,000 characters pass through untouched; oversized sessions are
   deterministically compacted (older large tool results first, then older large
-  turns, dropping oldest entries with an explicit notice only on extreme
-  overflow) and reported in the provenance header. Every consultation runs in a
+  turns, dropping middle entries with an explicit notice only on extreme
+  overflow while preserving the initial user prompt, compaction summary, and
+  newest turns) and reported in the provenance header. Every consultation runs in a
   **fresh, standalone process of the selected backend** — nothing is resumed or
   reused across calls. Successful CLI subscription preflight checks are cached
-  in memory for 10 minutes per non-secret profile/executable/cwd key (always
-  bypassed by `/bro doctor`, never caching failures, and evicted on classified
-  auth/subscription errors).
+  in memory for 10 minutes per non-secret profile/executable/cwd/config-stamp key (always
+  bypassed by `/bro doctor`, never caching failures, and evicted on live failures
+  or classified auth/subscription errors).
 - **Snapshot first, workspace tools when needed**: the advisor process has real
   tool access in the workspace with permissions auto-approved — there is no
   enforced read-only isolation. It is instructed to rely on the captured

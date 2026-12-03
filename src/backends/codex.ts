@@ -168,15 +168,16 @@ export async function executeCodex(
 		if (stopped) return stopped;
 		const partialText = partial ? { partialText: partial } : {};
 		if (terminalError) {
-			if (auth.subscription && isAuthSubscriptionFailure(terminalError)) invalidateCliSubscriptionCache("codex", auth.env, effectiveCwd);
+			if (auth.subscription && isAuthSubscriptionFailure(`${terminalError}\n${diagnostics.stderr}`)) invalidateCliSubscriptionCache("codex", auth.env, effectiveCwd);
 			return { status: "failure", message: withDoctor(terminalError), ...partialText };
 		}
 		if (code !== 0) {
 			const msg = cliExitFailure("Codex", action, diagnostics.stderr);
-			if (auth.subscription && isAuthSubscriptionFailure(diagnostics.stderr || msg)) invalidateCliSubscriptionCache("codex", auth.env, effectiveCwd);
+			if (auth.subscription && isAuthSubscriptionFailure(`${diagnostics.stderr}\n${msg}`)) invalidateCliSubscriptionCache("codex", auth.env, effectiveCwd);
 			return { status: "failure", message: msg, ...partialText };
 		}
 		if (!sawTerminal) {
+			if (auth.subscription && isAuthSubscriptionFailure(diagnostics.stderr)) invalidateCliSubscriptionCache("codex", auth.env, effectiveCwd);
 			return { status: "failure", message: withDoctor(`Codex exited without a terminal result event${diagnostics.stderr.trim() ? `: ${diagnostics.stderr.trim()}` : "."}`), ...partialText };
 		}
 		const text = final?.trim();

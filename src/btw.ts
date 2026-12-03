@@ -316,7 +316,7 @@ export async function openBtwModal(
 					stage = "Waiting for backend";
 					updateProgress();
 					const showBackendProgress = (event: BackendProgress) => {
-						if (closed || turnController.signal.aborted) return;
+						if (closed || turnController.signal.aborted || event.kind === "preflight") return;
 						// Activity labels are name/type-only at the backend boundary.
 						// Process every phase here, before the 75 ms text render throttle.
 						const next = event.kind === "activity" ? `Last tool: ${event.label}` : "Receiving answer";

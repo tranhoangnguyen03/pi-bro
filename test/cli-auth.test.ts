@@ -245,6 +245,10 @@ test("subscription preflight caches successful checks, respects bypassCache, and
   await withFakeExecutables({ claude: `#!/bin/sh
 if [ "$1" = "auth" ]; then
   echo x >> "$BIN_DIR/auth-checks"
+  if [ -f "$BIN_DIR/fail-live-auth" ]; then
+    echo '{"loggedIn":false,"authMethod":"none"}'
+    exit 0
+  fi
   echo '{"loggedIn":true,"authMethod":"claude.ai"}'
   exit 0
 fi
@@ -290,11 +294,18 @@ echo '{"type":"result","subtype":"success","is_error":false,"stop_reason":"end_t
     await execute(request, claude, new AbortController().signal, onProgress);
     assert.equal((await readFile(authFile, "utf8")).trim().split("\n").length, 2, "auth error must evict subscription cache");
 
-    // bypassCache (used by /bro doctor) always runs live.
+    // bypassCache (used by /bro doctor) always runs live, and a failed live check evicts any cached positive.
     const auth = resolveCliChildAuth("claude");
     const live = await verifyCliSubscription("claude", auth.env, new AbortController().signal, 5_000, 15_000, undefined, { bypassCache: true });
     assert.equal(live, undefined);
     assert.equal((await readFile(authFile, "utf8")).trim().split("\n").length, 3, "bypassCache must run live preflight");
+
+    // Failed live check via bypassCache must evict the cached pass so the next call re-checks instead of using stale cache.
+    await writeFile(join(bin, "fail-live-auth"), "1");
+    const failedLive = await verifyCliSubscription("claude", auth.env, new AbortController().signal, 5_000, 15_000, undefined, { bypassCache: true });
+    assert.equal(failedLive?.status, "failure");
+    const rechecked = await execute(request, claude, new AbortController().signal, onProgress);
+    assert.equal(rechecked.status, "failure", "failed live check must evict cached positive");
   }, { env: { PI_BRO_CLAUDE_AUTH_SOURCE: "subscription", CLAUDE_CONFIG_DIR: "/tmp/test-cache-profile" } });
   clearCliSubscriptionCache();
 });
