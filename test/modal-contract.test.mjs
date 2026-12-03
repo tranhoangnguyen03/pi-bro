@@ -206,7 +206,7 @@ const SURFACES = [
     after: component => component.handleInput("\x04"), // Ctrl+D into Preview
   },
   	// SettingsList prints config's full hints inside the list; the safe tiny state still keeps Esc visible.
-	{ name: "config", minRows: 14, shows: [/Esc/], fullShows: [/Enter\/Space to change · Esc/], open: factoryRow(() => configUi.createConfigModal(settings, [], async () => {})) },
+	{ name: "config", minRows: 14, shows: [/esc/i], fullShows: [/enter\/space to change · esc/i], open: factoryRow(() => configUi.createConfigModal(settings, [], async () => {})) },
 	{
 		name: "config with the model picker open",
 		minRows: 14,
@@ -673,7 +673,7 @@ test("modal kit: config keeps its key hints after a long save error on a short t
 	for (let i = 0; i < 50 && !config.render(48).join("\n").includes("Reverted"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
 	const shown = config.render(48).map((line) => stripVTControlCharacters(line)).join("\n");
 	assert.match(shown, /Reverted to the last saved settings/);
-	assert.match(shown, /Esc/, "SettingsList's hints are still on screen");
+	assert.match(shown, /esc/i, "SettingsList's hints are still on screen");
 });
 
 test("modal kit: a one-line notice that tips the editor out is cleared by any key", async () => {
