@@ -42,7 +42,8 @@ function parseExplainLine(line: string): { delta?: string; result?: string } {
 	}
 	if (event.event === "result") {
 		if (event.result?.status !== "SUCCESS" || typeof event.result.response !== "string") {
-			throw new Error("Agy did not complete the explanation successfully.");
+			const detail = typeof event.result?.error === "string" ? event.result.error.trim() : "";
+			throw new Error(detail ? `Agy did not complete the explanation: ${detail}` : "Agy did not complete the explanation successfully.");
 		}
 		return { result: event.result.response };
 	}
@@ -67,7 +68,9 @@ export function parseBtwAgyLine(line: string): { delta?: string; result?: string
 	}
 	if (event.event === "result") {
 		if (event.result?.status !== "SUCCESS" || typeof event.result.response !== "string") {
-			const detail = typeof event.result?.error === "string" ? event.result.error : "Agy did not complete the turn successfully.";
+			const detail = typeof event.result?.error === "string" && event.result.error.trim()
+				? event.result.error.trim()
+				: "Agy did not complete the turn successfully.";
 			return { error: detail, conversationId };
 		}
 		return { result: event.result.response, conversationId };
