@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveCliChildAuth, verifyCliSubscription } from "../cli-auth.ts";
+import { invalidateCliSubscriptionCache, isAuthSubscriptionFailure, resolveCliChildAuth, verifyCliSubscription } from "../cli-auth.ts";
 import { errorMessage, withDoctor } from "../util.ts";
 import { checkedBtwContinuation, cliExitFailure, finishCliAttempt, startCliAttempt, stoppedCliOutcome } from "./cli-process.ts";
 import { btwToolName, type BackendOnProgress, type BackendOutcome, type BackendRequest } from "./contract.ts";
@@ -53,7 +53,9 @@ export async function executeClaude(
 		try { auth = resolveCliChildAuth("claude"); }
 		catch (error) { return { status: "failure", message: errorMessage(error) }; }
 		if (auth.subscription) {
-			const check = await verifyCliSubscription("claude", auth.env, signal, killEscalationMs, deadlineMs);
+			const check = await verifyCliSubscription("claude", auth.env, signal, killEscalationMs, deadlineMs, undefined, {
+				onPreflight: (info) => onProgress?.({ kind: "preflight", ...info }),
+			});
 			if (check) return check;
 		}
 		if (signal.aborted) return { status: "cancelled", message: "Canceled." };
@@ -150,9 +152,17 @@ export async function executeClaude(
 			`Claude timed out ${request.feature === "review" ? "during the guided review request" : isAdvisor ? "during the advisor consultation" : isBtw ? "during the side conversation" : "while simplifying the response"}. Run \`/bro doctor\` for setup help.`, partial);
 		if (stopped) return stopped;
 		const partialText = partial || undefined;
-		if (terminalError) return { status: "failure", message: withDoctor(terminalError), partialText };
-		if (code !== 0) return { status: "failure", message: cliExitFailure("Claude", action, diagnostics.stderr), partialText };
+		if (terminalError) {
+			if (auth.subscription && isAuthSubscriptionFailure(`${terminalError}\n${diagnostics.stderr}`)) invalidateCliSubscriptionCache("claude", auth.env);
+			return { status: "failure", message: withDoctor(terminalError), partialText };
+		}
+		if (code !== 0) {
+			const msg = cliExitFailure("Claude", action, diagnostics.stderr);
+			if (auth.subscription && isAuthSubscriptionFailure(`${diagnostics.stderr}\n${msg}`)) invalidateCliSubscriptionCache("claude", auth.env);
+			return { status: "failure", message: msg, partialText };
+		}
 		if (final === undefined) {
+			if (auth.subscription && isAuthSubscriptionFailure(diagnostics.stderr)) invalidateCliSubscriptionCache("claude", auth.env);
 			return { status: "failure", message: withDoctor(`Claude exited without a result event${diagnostics.stderr.trim() ? `: ${diagnostics.stderr.trim()}` : "."}`), partialText };
 		}
 		const text = final.trim();

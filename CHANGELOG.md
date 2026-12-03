@@ -2,6 +2,14 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.41.2] - 2026-12-03
+
+### Changed
+
+- Improved `bro_advisor` latency and decision focus: placed the executor's question and a verdict-first output contract (**Proceed** / **Change course** / **Check first**) ahead of the context snapshot, and bounded oversized snapshots deterministically at 120,000 characters (leaving smaller sessions unchanged, compacting older large tool outputs first, and reporting any compaction or omissions honestly).
+- Cached successful Claude/Codex CLI subscription preflight checks in memory for 10 minutes per non-secret profile/executable/cwd key (eliminating redundant cold `codex login status` + `app-server` spawns on repeat consultations while keeping `/bro doctor` live and evicting on classified auth/subscription failures).
+- Recorded `bro_advisor` phase timings (`snapshotMs`, `preflightMs`, `preflightCached`, `firstActivityMs`, and tool-entry `durationMs`) in `AdvisorToolDetails`.
+
 ## [0.41.1] - 2026-12-03
 
 ### Fixed

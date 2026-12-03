@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { resolveCliChildAuth, verifyCliSubscription } from "../cli-auth.ts";
+import { invalidateCliSubscriptionCache, isAuthSubscriptionFailure, resolveCliChildAuth, verifyCliSubscription } from "../cli-auth.ts";
 import { errorMessage, withDoctor } from "../util.ts";
 import { checkedBtwContinuation, cliExitFailure, finishCliAttempt, startCliAttempt, stoppedCliOutcome } from "./cli-process.ts";
 import { btwToolName, type BackendOnProgress, type BackendOutcome, type BackendRequest } from "./contract.ts";
@@ -79,8 +79,11 @@ export async function executeCodex(
 		let auth: ReturnType<typeof resolveCliChildAuth>;
 		try { auth = resolveCliChildAuth("codex"); }
 		catch (error) { return { status: "failure", message: errorMessage(error) }; }
+		const effectiveCwd = runDirectory ?? request.cwd;
 		if (auth.subscription) {
-			const check = await verifyCliSubscription("codex", auth.env, signal, killEscalationMs, deadlineMs, runDirectory ?? request.cwd);
+			const check = await verifyCliSubscription("codex", auth.env, signal, killEscalationMs, deadlineMs, effectiveCwd, {
+				onPreflight: (info) => onProgress?.({ kind: "preflight", ...info }),
+			});
 			if (check) return check;
 		}
 		if (signal.aborted) return { status: "cancelled", message: "Canceled." };
@@ -164,9 +167,17 @@ export async function executeCodex(
 			`Codex timed out ${timeoutVerb}. Run \`/bro doctor\` for setup help.`, partial);
 		if (stopped) return stopped;
 		const partialText = partial ? { partialText: partial } : {};
-		if (terminalError) return { status: "failure", message: withDoctor(terminalError), ...partialText };
-		if (code !== 0) return { status: "failure", message: cliExitFailure("Codex", action, diagnostics.stderr), ...partialText };
+		if (terminalError) {
+			if (auth.subscription && isAuthSubscriptionFailure(`${terminalError}\n${diagnostics.stderr}`)) invalidateCliSubscriptionCache("codex", auth.env, effectiveCwd);
+			return { status: "failure", message: withDoctor(terminalError), ...partialText };
+		}
+		if (code !== 0) {
+			const msg = cliExitFailure("Codex", action, diagnostics.stderr);
+			if (auth.subscription && isAuthSubscriptionFailure(`${diagnostics.stderr}\n${msg}`)) invalidateCliSubscriptionCache("codex", auth.env, effectiveCwd);
+			return { status: "failure", message: msg, ...partialText };
+		}
 		if (!sawTerminal) {
+			if (auth.subscription && isAuthSubscriptionFailure(diagnostics.stderr)) invalidateCliSubscriptionCache("codex", auth.env, effectiveCwd);
 			return { status: "failure", message: withDoctor(`Codex exited without a terminal result event${diagnostics.stderr.trim() ? `: ${diagnostics.stderr.trim()}` : "."}`), ...partialText };
 		}
 		const text = final?.trim();

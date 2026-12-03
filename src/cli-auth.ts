@@ -1,6 +1,6 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { mkdtemp, rm, stat, writeFile } from "node:fs/promises";
+import { homedir, tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { processStartMessage, startCliAttempt } from "./backends/cli-process.ts";
 import type { BackendOutcome } from "./backends/contract.ts";
 
@@ -222,6 +222,94 @@ async function inspectCodexSubscriptionRoute(
 }
 
 // Only a deliberate subscription choice gets an auth-method preflight.
+const SUBSCRIPTION_CACHE_TTL_MS = 10 * 60 * 1_000;
+const SUBSCRIPTION_CACHE_MAX_ENTRIES = 64;
+const subscriptionCache = new Map<string, number>();
+
+async function statStamp(filePath: string): Promise<string> {
+  try {
+    const info = await stat(filePath);
+    return `${info.mtimeMs}:${info.size}`;
+  } catch {
+    return "missing";
+  }
+}
+
+// Fingerprint profile & workspace config/auth file metadata (mtime + size only, never contents or
+// secrets) so in-place logouts or provider/config.toml edits invalidate cached preflight immediately.
+async function subscriptionConfigFingerprint(backend: CliAuthBackend, env: NodeJS.ProcessEnv, cwd?: string): Promise<string> {
+  const home = env.HOME || homedir();
+  const paths: string[] = [];
+  if (backend === "codex") {
+    const codexHome = env.CODEX_HOME || join(home, ".codex");
+    paths.push(join(codexHome, "config.toml"), join(codexHome, "auth.json"));
+    if (cwd) {
+      let dir = resolve(cwd);
+      for (let depth = 0; depth < 12; depth++) {
+        paths.push(join(dir, ".codex", "config.toml"));
+        const parent = dirname(dir);
+        if (parent === dir) break;
+        dir = parent;
+      }
+    }
+  } else {
+    const claudeDir = env.CLAUDE_CONFIG_DIR || join(home, ".claude");
+    paths.push(join(claudeDir, ".credentials.json"), join(claudeDir, "settings.json"), join(home, ".claude.json"));
+  }
+  const stamps = await Promise.all(paths.map(statStamp));
+  return stamps.join("|");
+}
+
+// Keyed only by non-secret profile/executable/cwd/config-stamp identity, never credential values.
+async function subscriptionCacheKey(backend: CliAuthBackend, env: NodeJS.ProcessEnv, cwd?: string): Promise<string> {
+  const profile = backend === "claude" ? (env.CLAUDE_CONFIG_DIR ?? "") : (env.CODEX_HOME ?? "");
+  const pathEnv = env.PATH ?? "";
+  const fingerprint = await subscriptionConfigFingerprint(backend, env, cwd);
+  return JSON.stringify([backend, profile, pathEnv, backend === "codex" ? (cwd ?? "") : "", fingerprint]);
+}
+
+function pruneSubscriptionCache(now: number): void {
+  for (const [k, exp] of subscriptionCache) {
+    if (exp <= now) subscriptionCache.delete(k);
+  }
+  while (subscriptionCache.size >= SUBSCRIPTION_CACHE_MAX_ENTRIES) {
+    const oldest = subscriptionCache.keys().next().value;
+    if (oldest === undefined) break;
+    subscriptionCache.delete(oldest);
+  }
+}
+
+export function clearCliSubscriptionCache(): void {
+  subscriptionCache.clear();
+}
+
+export function invalidateCliSubscriptionCache(backend: CliAuthBackend, env: NodeJS.ProcessEnv, cwd?: string): void {
+  const profile = backend === "claude" ? (env.CLAUDE_CONFIG_DIR ?? "") : (env.CODEX_HOME ?? "");
+  const pathEnv = env.PATH ?? "";
+  const targetCwd = backend === "codex" ? (cwd ?? "") : "";
+  for (const key of [...subscriptionCache.keys()]) {
+    try {
+      const parsed = JSON.parse(key) as unknown[];
+      if (parsed[0] === backend && parsed[1] === profile && parsed[2] === pathEnv && parsed[3] === targetCwd) {
+        subscriptionCache.delete(key);
+      }
+    } catch {
+      subscriptionCache.delete(key);
+    }
+  }
+}
+
+// Only evict cached preflight on classified auth/subscription failures, never quota/timeout/cancel/transport.
+export function isAuthSubscriptionFailure(message: string): boolean {
+  if (/quota|rate limit|weekly limit|5-hour limit|timed out|canceled|cancelled/i.test(message)) return false;
+  return /\b401\b|\b403\b|unauthoriz|forbidden|not logged in|please log in|please run \/login|sign in|authentication|re-authenticate|auth_error|invalid.?api.?key|invalid.?token|expired.?token|token.{0,12}expired|subscription|login.?required/i.test(message);
+}
+
+export type VerifyCliSubscriptionOptions = {
+  bypassCache?: boolean;
+  onPreflight?: (info: { durationMs: number; cached: boolean }) => void;
+};
+
 // CLI status is not proof of account identity or a paid model call.
 export async function verifyCliSubscription(
   backend: CliAuthBackend,
@@ -230,8 +318,23 @@ export async function verifyCliSubscription(
   killEscalationMs: number,
   deadlineMs: number,
   cwd?: string,
+  options?: VerifyCliSubscriptionOptions,
 ): Promise<BackendOutcome | undefined> {
   if (signal.aborted) return { status: "cancelled", message: "Canceled." };
+  const startedAt = Date.now();
+  const key = await subscriptionCacheKey(backend, env, cwd);
+  if (signal.aborted) return { status: "cancelled", message: "Canceled." };
+  if (!options?.bypassCache) {
+    const expiresAt = subscriptionCache.get(key);
+    if (expiresAt !== undefined && expiresAt > startedAt) {
+      options?.onPreflight?.({ durationMs: 0, cached: true });
+      return undefined;
+    }
+    if (expiresAt !== undefined) subscriptionCache.delete(key);
+  } else {
+    // A live check (e.g. /bro doctor) supersedes any prior cached positive for this profile/cwd.
+    invalidateCliSubscriptionCache(backend, env, cwd);
+  }
   const label = backend === "claude" ? "Claude Code" : "Codex";
   const args = backend === "claude" ? ["auth", "status"] : ["login", "status"];
   const { child, attempt, diagnostics } = startCliAttempt(backend, args,
@@ -255,7 +358,13 @@ export async function verifyCliSubscription(
       " did not confirm subscription login in the selected profile. Run `" + command +
       "` with that " + profile + " and sign in to the intended subscription; Bro will not switch to API billing." };
   }
-  return backend === "codex"
-    ? inspectCodexSubscriptionRoute(env, cwd, signal, deadlineMs, killEscalationMs)
+  const routeProblem = backend === "codex"
+    ? await inspectCodexSubscriptionRoute(env, cwd, signal, deadlineMs, killEscalationMs)
     : undefined;
+  if (routeProblem) return routeProblem;
+  const now = Date.now();
+  pruneSubscriptionCache(now);
+  subscriptionCache.set(key, now + SUBSCRIPTION_CACHE_TTL_MS);
+  options?.onPreflight?.({ durationMs: now - startedAt, cached: false });
+  return undefined;
 }

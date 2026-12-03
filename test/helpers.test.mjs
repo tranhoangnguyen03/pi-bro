@@ -1561,6 +1561,85 @@ await t.test("Regression: hadCompaction must come from the actual entry type, ne
 
 });
 
+await t.test("buildAdvisorSnapshot: bounds oversized snapshots deterministically, compacts old tool results first, and reports omissions honestly", async () => {
+	const bigLog = "L".repeat(8_000);
+	const recentText = "RECENT_CRITICAL_FINDING";
+	const earlyConstraint = "EARLY_USER_CONSTRAINT";
+	const bigCtx = {
+		getSystemPrompt: () => "S".repeat(500),
+		sessionManager: {
+			buildContextEntries: () => [
+				{ type: "message", message: { role: "user", content: earlyConstraint } },
+				{ type: "message", message: { role: "toolResult", toolName: "bash", toolCallId: "t1", isError: false, content: bigLog } },
+				{ type: "message", message: { role: "toolResult", toolName: "bash", toolCallId: "t2", isError: true, content: "SHORT_ERROR_KEEP" } },
+				{ type: "message", message: { role: "assistant", content: "step 1" } },
+				{ type: "message", message: { role: "user", content: "step 2" } },
+				{ type: "message", message: { role: "assistant", content: "step 3" } },
+				{ type: "message", message: { role: "user", content: recentText } },
+			],
+		},
+	};
+	const fakePi = { getActiveTools: () => ["read"], getAllTools: () => [{ name: "read", description: "Read files." }] };
+
+	// Under cap: unchanged, broTruncated = false.
+	const full = buildAdvisorSnapshot(bigCtx, fakePi, 50_000);
+	assert.equal(full.broTruncated, false);
+	assert.equal(full.compactedEntries, 0);
+	assert.equal(full.omittedEntries, 0);
+	assert.equal(full.rawChars, full.text.length);
+
+	// Moderate cap: compacts old huge toolResult while keeping short error, early user constraint, and recent turn.
+	const compacted = buildAdvisorSnapshot(bigCtx, fakePi, 4_000);
+	assert.equal(compacted.broTruncated, true);
+	assert.ok(compacted.text.length <= 4_000, `expected <= 4000, got ${compacted.text.length}`);
+	assert.ok(compacted.compactedEntries >= 1);
+	assert.equal(compacted.omittedEntries, 0);
+	assert.ok(compacted.text.includes(earlyConstraint), "early user constraint preserved when compacting tool results suffices");
+	assert.ok(compacted.text.includes("SHORT_ERROR_KEEP"), "short error result preserved");
+	assert.ok(compacted.text.includes(recentText), "newest turn preserved");
+	assert.match(compacted.text, /\[omitted \d+ chars/);
+
+	// Tight cap: drops middle entries while preserving the initial user prompt and newest turn.
+	const tight = buildAdvisorSnapshot(bigCtx, fakePi, 1_500);
+	assert.equal(tight.broTruncated, true);
+	assert.ok(tight.text.length <= 1_500, `expected <= 1500, got ${tight.text.length}`);
+	assert.ok(tight.omittedEntries >= 1);
+	assert.match(tight.text, /Bro compacted snapshot: omitted \d+ earlier entr/);
+	assert.ok(tight.text.includes(earlyConstraint), "initial user prompt survives middle-out dropping");
+	assert.ok(tight.text.includes(recentText), "newest turn survives extreme overflow");
+
+	// Escaped newlines & quotes remain valid JSON after clipping; omission marker sits outside quotes.
+	const escapedBody = `${"a".repeat(598)}\n"quoted"\n${"b".repeat(4_000)}`;
+	const escCtx = {
+		getSystemPrompt: () => "sys",
+		sessionManager: {
+			buildContextEntries: () => [
+				{ type: "message", message: { role: "user", content: "FIRST_TASK" } },
+				{ type: "message", message: { role: "toolResult", toolName: "bash", toolCallId: "e1", isError: false, content: escapedBody } },
+				{ type: "message", message: { role: "user", content: "follow up" } },
+			],
+		},
+	};
+	const escSnap = buildAdvisorSnapshot(escCtx, fakePi, 2_200);
+	assert.equal(escSnap.broTruncated, true);
+	assert.ok(escSnap.text.length <= 2_200);
+	assert.ok(escSnap.text.includes("FIRST_TASK"), "oversized recent toolResult must be clipped before dropping earlier turns");
+	const quotedLines = escSnap.text.split("\n").filter((line) => line.startsWith('"') && line.endsWith('"'));
+	assert.ok(quotedLines.length >= 2);
+	for (const line of quotedLines) assert.doesNotThrow(() => JSON.parse(line), `invalid JSON line: ${line}`);
+
+	// Metadata-only overflow (many tools, empty conversation) still honors maxChars and flags compactedMetadata.
+	const manyTools = Array.from({ length: 400 }, (_, i) => ({ name: `tool_${i}`, description: "D".repeat(180) }));
+	const metaSnap = buildAdvisorSnapshot(
+		{ getSystemPrompt: () => "sys", sessionManager: { buildContextEntries: () => [] } },
+		{ getActiveTools: () => manyTools.map((x) => x.name), getAllTools: () => manyTools },
+		8_000,
+	);
+	assert.equal(metaSnap.broTruncated, true);
+	assert.equal(metaSnap.compactedMetadata, true);
+	assert.ok(metaSnap.text.length <= 8_000, `metadata overflow must honor cap, got ${metaSnap.text.length}`);
+});
+
 // advisorFlagErrorHint: an old agy CLI rejects --input-format with Go's flag-package usage dump
 // and no terminal result event -- must become an actionable version hint, not a bare "no result".
 await t.test("advisorFlagErrorHint: an old agy CLI rejects --input-format with Go's flag-package usage dump", async (t) => {

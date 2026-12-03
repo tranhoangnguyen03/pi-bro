@@ -187,13 +187,17 @@ Your job is strictly advisory. Return findings and recommendations in your reply
 
 ${steeringSection}
 
+${questionSection}
+
+## Output contract
+
+Begin with a one-line verdict: **Proceed** (when the current plan holds), **Change course** (when a premise is wrong or a better path exists), **Check first** (naming the cheapest discriminating check and what each outcome implies), or a direct one-line answer for open-ended questions. Then give only decision-relevant findings, checkable evidence grounded in the snapshot and any workspace checks you needed, and the recommended next action. Stop once the decision is settled; omit speculative padding, snapshot restatement, investigation narration, waiting updates, and progress reports.
+
 ## Context snapshot from the executor's session
 
 This is background/evidence captured from the executor's own conversation, including its tool calls and results. It is the executor's own account of what happened, not independently verified by you -- rely on the tool outputs already shown here before running new checks:
 
 ${snapshot}
 
-${questionSection}
-
-Begin with a one-line answer or verdict. Then give concise findings, evidence, and recommended next actions grounded in the snapshot and any workspace checks you needed. Omit investigation narration, waiting updates, and progress reports.`;
+Reminder: answer the executor's question above starting with your one-line verdict, followed only by decision-relevant evidence and the recommended next action.`;
 }

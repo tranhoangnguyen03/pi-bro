@@ -102,7 +102,7 @@ export async function generateArchitecture(
       prompt: prompt(skill, working, focus, preferences),
     }, selection, signal, (event) => {
       if (event.kind === "activity") report("Inspecting project files…");
-      else if (!drafting) { drafting = true; report("Drafting architecture documentation…"); }
+      else if (event.kind === "text" && !drafting) { drafting = true; report("Drafting architecture documentation…"); }
     });
     const proposal = successful(inspected);
     signal.throwIfAborted();
