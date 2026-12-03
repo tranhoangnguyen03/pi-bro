@@ -684,7 +684,7 @@ esac
 			assert.deepEqual(explainProgress, [{ kind: "text", text: "Halfway through..." }]);
 			if (explainOutcome.status === "failure") {
 				assert.equal(explainOutcome.partialText, "Halfway through...");
-				assert.match(explainOutcome.message, /Agy returned invalid streaming data|did not complete/);
+				assert.match(explainOutcome.message, /Agy did not complete the explanation: model overloaded/);
 			}
 
 			// Advisor partial failure

@@ -2,6 +2,12 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.41.1] - 2026-12-03
+
+### Fixed
+
+- Surface Agy's reported `result.error` detail on non-success explain/show/review and BTW streaming results instead of swallowing it behind a generic `"Agy did not complete the explanation successfully."` error.
+
 ## [0.41.0] - 2026-12-01
 
 ### Changed
