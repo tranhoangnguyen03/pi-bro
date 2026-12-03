@@ -498,7 +498,7 @@ await t.test("Editor and config overlays swallow the wheel and fit Pi's overlay 
 		assert.equal(modal.handleMouse({ type: "click", x: 1, y: 1 }), undefined);
 	}
 	assert.match(stripVTControlCharacters(modals.preferences.render(layout.width).join("\n")), /Ctrl\+S save · Ctrl\+K clear · Ctrl\+C copy · Esc close/);
-	assert.equal(stripVTControlCharacters(modals.config.render(layout.width).join("\n")).match(/Esc/g)?.length, 1, "config shows one key-hint line");
+	assert.equal(stripVTControlCharacters(modals.config.render(layout.width).join("\n")).match(/esc/gi)?.length, 1, "config shows one key-hint line");
 	modals.config.handleInput("\r"); // open the model picker
 	assert.match(stripVTControlCharacters(modals.config.render(layout.width).join("\n")), /Esc back/, "the model picker shows its own hints");
 });

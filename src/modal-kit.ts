@@ -162,7 +162,7 @@ export class Scroller {
 		this.options = options;
 	}
 
-	view(lines: string[], rows: number): string[] {
+	view(lines: readonly string[], rows: number): string[] {
 		this.rows = Math.max(1, rows);
 		this.max = Math.max(0, lines.length - this.rows);
 		this.offset = this.follow ? this.max : Math.max(0, Math.min(this.offset, this.max));
