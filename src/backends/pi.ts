@@ -8,123 +8,31 @@ import {
 	type ExtensionContext,
 	type SessionEntry,
 } from "@earendil-works/pi-coding-agent";
-// clampThinkingLevel and the Model type are the only things Bro needs from pi-ai, which is the
-// lower-level LLM engine pi-coding-agent is built on. Bro imports it directly, so it is declared as
-// a peer dependency alongside pi-coding-agent and pi-tui rather than relied on transitively.
-import { clampThinkingLevel, type Model as PiAiModel } from "@earendil-works/pi-ai";
+import type { Model as PiAiModel } from "@earendil-works/pi-ai";
 import { errorMessage, withDoctor } from "../util.ts";
-import { btwToolName, type BackendAccess, type BackendFeature, type BackendOnProgress, type BackendOutcome, type BackendRequest } from "./contract.ts";
+import { btwToolName, type BackendFeature, type BackendOnProgress, type BackendOutcome, type BackendRequest } from "./contract.ts";
+import {
+	piScopedThinkingLevel,
+	piToolAllowlist,
+	splitPiModel,
+	type PiHostContext,
+} from "./pi-helpers.ts";
 
-// ----------------------------------------------------------------------------
-// In-process Pi SDK backend ("pi")
-//
-// Runs a real AgentSession inside this process instead of spawning a CLI. It is deliberately
-// isolated from the host session: its own resource loader (no extensions, skills, prompt
-// templates, themes or context files), its own SettingsManager with auto-retry and compaction
-// switched off in memory, and an explicit tool allowlist per feature. The host model registry is
-// rehydrated into a fresh ModelRuntime so in-memory provider registrations and runtime keys
-// (e.g. OAuth shorthand) still resolve, exactly as a spawned subagent would.
-// ----------------------------------------------------------------------------
+export {
+	getPiHostContext,
+	piEffectiveEffort,
+	piPhysicalModel,
+	piScopedThinkingLevel,
+	piToolAllowlist,
+	setPiHostContext,
+	splitPiModel,
+	type PiHostContext,
+	type PiPhysicalModel,
+} from "./pi-helpers.ts";
 
-// Host-side dependencies the CLI adapters get for free from their process environment. Optional so
-// offline tests (and callers with no registry) still compile; a missing registry fails loudly at
-// model-resolution time rather than silently in the registry.
-// The host facts the in-process Pi backend needs. `scopedModels` carries a `provider/model:high`
-// pattern's thinking level, which createAgentSession cannot recover on its own, and
-// `isProjectTrusted` decides whether the workspace's `.pi/settings.json` may apply.
-export type PiHostContext = Pick<ExtensionContext, "modelRegistry" | "scopedModels"> & {
-	model?: ExtensionContext["model"];
-	isProjectTrusted?: () => boolean;
-};
-
-// The most recent host context Bro saw (set by /bro commands and the advisor tool). A module-level
-// binding, like pi-flow-external's execution context, keeps the host registry reachable from the
-// shared feature helpers without threading it through every call site; Bro runs one host session
-// at a time.
-let currentPiHost: PiHostContext | undefined;
-
-export function setPiHostContext(host: PiHostContext | undefined): void {
-	currentPiHost = host;
-}
-
-export function getPiHostContext(): PiHostContext | undefined {
-	return currentPiHost;
-}
-
-const PI_EXCLUDED_TOOLS = ["bro_advisor", "external_delegate", "external_workflow", "mcp__*"];
-
-/** Tools a Pi session may use for a given feature/access pair. Empty means "no tools at all". */
-export function piToolAllowlist(feature: BackendFeature, access: BackendAccess): { tools: string[]; excludeTools?: string[] } {
-	if (feature === "advisor" || access === "workspace-full") {
-		return { tools: ["read", "bash", "edit", "write"], excludeTools: [...PI_EXCLUDED_TOOLS] };
-	}
-	if (feature === "review") return { tools: ["read", "grep", "find", "ls"] };
-	// explain, show, elevate and restricted btw only ever see the prompt.
-	return { tools: [] };
-}
-
-// The thinking level a scoped model pattern asked for (e.g. "provider/model:high"), if any. Only
-// used when the Bro effort is "default": an explicit Bro effort must win, because it is the user's
-// current choice. Verified against the SDK: createAgentSession does not derive thinkingLevel from
-// scopedModels, so a `:thinking` suffix would otherwise be silently dropped.
-export function piScopedThinkingLevel(
-	scoped: readonly { model: { provider: string; id: string }; thinkingLevel?: string }[] | undefined,
-	providerId: string,
-	modelId: string,
-): string | undefined {
-	return scoped?.find((entry) => entry.model.provider === providerId && entry.model.id === modelId)?.thinkingLevel;
-}
-
-/** The physical model a stored `pi` selection names, or undefined when it is unknown/virtual. */
-export function piPhysicalModel(
-	registry: PiHostContext["modelRegistry"] | ModelRuntime | undefined,
-	providerId: string,
-	modelId: string,
-): PiPhysicalModel | undefined {
-	if (!registry || !providerId || !modelId) return undefined;
-	const model = "find" in registry ? registry.find(providerId, modelId) : registry.getModel(providerId, modelId);
-	if (!model) return undefined;
-	// Virtual models route to another model at request time; a spawned-style child needs a physical one.
-	if ((model as { api?: string }).api === "pi-virtual") return undefined;
-	return model as PiPhysicalModel;
-}
-
-/** Splits a stored Pi model string on the FIRST "/" only, so IDs containing slashes survive. */
-export function splitPiModel(model: string): { providerId: string; modelId: string } | undefined {
-	const separator = model.indexOf("/");
-	if (separator <= 0 || separator === model.length - 1) return undefined;
-	return { providerId: model.slice(0, separator), modelId: model.slice(separator + 1) };
-}
-
-// The shape both a Pi registry entry and a resolved scoped model present for effort clamping.
-export type PiPhysicalModel = PiAiModel<string> | { reasoning?: boolean; thinkingLevelMap?: unknown };
-
-// The requested and effective Pi effort for a model. "default" is resolved by the SDK from settings
-// (and any scoped `:thinking` suffix), so it is reported as such rather than guessed at. Used by
-// `/bro doctor` so its clamp claim is computed rather than assumed.
-export function piEffectiveEffort(model: PiPhysicalModel | undefined, effort: string): string {
-	if (!model) return effort;
-	return piClampEffort(model, effort);
-}
-
-// Why a Pi attempt stopped, latched first-wins exactly like beginAttempt's StopCause.
 type PiStopCause = "cancelled" | "timeout";
 
-// The terminal stop reasons pi-ai can report. Anything other than "stop" means the turn did not
-// finish normally, so it must not be reported as a complete answer. "toolUse" only appears on an
-// intermediate turn, so a *final* assistant message carrying it is also incomplete.
 const PI_INCOMPLETE_STOP_REASONS = new Set(["length", "pending", "deferred", "toolUse"]);
-
-// Our own levels (plus "default") are a superset of pi-ai's, and "default" is resolved by the SDK
-// from settings per model, so it cannot be clamped here.
-function piClampEffort(model: PiPhysicalModel | undefined, effort: string): string {
-	if (effort === "default" || !model) return effort;
-	try {
-		return clampThinkingLevel(model as never, effort as never) as string;
-	} catch {
-		return effort;
-	}
-}
 
 // In-memory btw sessions, keyed by the session id handed back as a continuation id. Nothing here
 // ever reaches the filesystem: btw side conversations must not appear in ~/.pi/agent/sessions.
@@ -184,7 +92,7 @@ function piAssistantText(message: { content?: unknown }): string {
  * credentials, source selection or refresh. No models.json is read by this child.
  */
 async function bridgePiModelRuntime(host: PiHostContext | undefined, _agentDir: string): Promise<ModelRuntime> {
-	const registry = host?.modelRegistry;
+	const registry = host?.modelRegistry as ExtensionContext["modelRegistry"] | undefined;
 	if (!registry) throw new Error("The Pi host model registry is unavailable; reopen Bro from a live Pi session.");
 	// The SDK requires a ModelRuntime, but it must not read an independent auth.json
 	// or models.json. All real auth and model calls below delegate to the host.
@@ -306,7 +214,7 @@ export async function executePi(
 		if (!modelRuntime) return latchedOutcome();
 		// Use the effective host model for its exact identity, endpoint and metadata.
 		// The SDK child uses the same host model, auth resolver and streaming transport.
-		const model = host?.modelRegistry?.find(parts.providerId, parts.modelId);
+		const model = (host?.modelRegistry as ExtensionContext["modelRegistry"] | undefined)?.find(parts.providerId, parts.modelId);
 		if (!model) {
 			return { status: "failure", message: piErrorMessage(request.feature, `model \`${selection.model}\` is not in your Pi model catalog. Run \`/bro doctor\`.`) };
 		}
@@ -383,7 +291,7 @@ export async function executePi(
 		const sessionPromise = createSession({
 			cwd,
 			agentDir,
-			model,
+			model: model as PiAiModel<string>,
 			modelRuntime,
 			settingsManager,
 			sessionManager,

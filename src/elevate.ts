@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { copyToClipboard, getMarkdownTheme, getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import { copyBroText, getBroMarkdownTheme, getBroSelectListTheme } from "./ui-host.ts";
 import { Editor, Markdown, matchesKey, wrapTextWithAnsi, type EditorTheme, type Focusable, type TUI } from "@earendil-works/pi-tui";
 import { runBackendText } from "./backend.ts";
 import {
@@ -27,7 +27,7 @@ export class ElevateModal implements Focusable {
   private _focused = false;
   private readonly editor: Editor;
   private readonly editorViewport = { rows: 24 };
-  private readonly markdown = new Markdown("", 0, 0, getMarkdownTheme());
+  private readonly markdown = new Markdown("", 0, 0, getBroMarkdownTheme());
   private readonly scroller = new Scroller(() => this.tui.requestRender());
   private rawArea: Area | undefined;
   private editorArea: Area = { top: 0, left: 0, width: 0, height: 0 };
@@ -70,7 +70,7 @@ export class ElevateModal implements Focusable {
     private readonly onDispose: () => void,
     private readonly onContextChange: (mode: ElevateContextMode) => void = () => {},
   ) {
-    const editorTheme: EditorTheme = { borderColor: (value: string) => this.theme.fg("border", value), selectList: getSelectListTheme() };
+    const editorTheme: EditorTheme = { borderColor: (value: string) => this.theme.fg("border", value), selectList: getBroSelectListTheme() };
     // Editor only needs terminal.rows and requestRender; keep its viewport local to this modal.
     this.editor = new Editor({ terminal: this.editorViewport, requestRender: () => this.tui.requestRender() } as unknown as TUI, editorTheme);
     this.editor.onChange = () => { this.notice = ""; };
@@ -244,7 +244,7 @@ export class ElevateModal implements Focusable {
   }
 
   private copy(text: string, success: string): Promise<void> {
-    return copyToClipboard(text).then(() => this.setNotice(success)).catch((error: unknown) => this.setNotice(`Copy failed: ${errorMessage(error)}`));
+    return copyBroText(text).then(() => this.setNotice(success)).catch((error: unknown) => this.setNotice(`Copy failed: ${errorMessage(error)}`));
   }
 
   /**

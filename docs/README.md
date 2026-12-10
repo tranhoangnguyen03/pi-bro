@@ -28,6 +28,7 @@ Start with what you want to do. The [README](../README.md) gives the quick overv
 - [Check your setup](reference/troubleshooting.md#check-your-setup) and [troubleshoot limits](reference/troubleshooting.md#troubleshooting-and-current-limits).
 - [See exactly what Bro sends and can access](reference/data-and-permissions.md#backends-access-and-retention) — backend permissions, retention, and [privacy](reference/data-and-permissions.md#privacy-and-safety).
 - [PiG compatibility](pig-compatibility.md) — experimental host support.
+- [Antigravity (`agy-bro`)](antigravity.md) — standalone CLI TUI and Antigravity plugin (`about_user` + `bro_advisor`).
 
 ## For contributors
 

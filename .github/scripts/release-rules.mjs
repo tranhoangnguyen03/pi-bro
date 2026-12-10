@@ -52,7 +52,10 @@ export const getShippedFiles = (manifest) => {
 	const runtimeEntries = files
 		.map(normalizePath)
 		.filter((f) => !isDocOrLegal(f));
-	return [...runtimeEntries, "package.json", "package-lock.json"];
+	const extraBuildSources = runtimeEntries.some((entry) => entry === "dist" || entry.startsWith("dist/"))
+		? ["src/antigravity", "scripts/build-agy.mjs", "tsconfig.agy.json", "tsconfig.json"]
+		: [];
+	return [...new Set([...runtimeEntries, ...extraBuildSources, "package.json", "package-lock.json"])];
 };
 
 export const isShippedFile = (file, shippedFiles) => {
@@ -304,6 +307,21 @@ export const runSelftest = (fail = (msg) => { throw new Error(msg); }) => {
 			desc: "equal version with multiple shipped files changed",
 			input: { published: "0.19.5", next: "0.19.5", changed: ["bro.ts", "backend.ts"], shippedFiles },
 			want: { ok: false, errorMatch: /shipped files changed \(bro\.ts, backend\.ts\)/ },
+		},
+		{
+			desc: "dist entry tracks src/antigravity, scripts/build-agy.mjs, and tsconfig.agy.json edits",
+			input: { published: "0.41.2", next: "0.41.2", changed: ["src/antigravity/cli.ts"], shippedFiles: getShippedFiles({ files: ["dist"] }) },
+			want: { ok: false, errorMatch: /shipped files changed \(src\/antigravity\/cli\.ts\)/ },
+		},
+		{
+			desc: "dist entry tracks tsconfig.agy.json edits",
+			input: { published: "0.41.2", next: "0.41.2", changed: ["tsconfig.agy.json"], shippedFiles: getShippedFiles({ files: ["dist"] }) },
+			want: { ok: false, errorMatch: /shipped files changed \(tsconfig\.agy\.json\)/ },
+		},
+		{
+			desc: "dist entry tracks base tsconfig.json edits",
+			input: { published: "0.41.2", next: "0.41.2", changed: ["tsconfig.json"], shippedFiles: getShippedFiles({ files: ["dist"] }) },
+			want: { ok: false, errorMatch: /shipped files changed \(tsconfig\.json\)/ },
 		},
 		// Release bumps
 		{

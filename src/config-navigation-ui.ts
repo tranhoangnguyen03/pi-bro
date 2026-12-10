@@ -1,5 +1,5 @@
 /** Compact navigation over existing settings/editors; no separate configuration state. */
-import { getSelectListTheme } from "@earendil-works/pi-coding-agent";
+import { getBroSelectListTheme } from "./ui-host.ts";
 import { SelectList, matchesKey, wrapTextWithAnsi, type SelectItem, type Component } from "@earendil-works/pi-tui";
 import { delegateMouse, modalHeight, renderFrame, type Theme, type TuiLike, type Area } from "./modal-kit.ts";
 import type { BroMouseEvent } from "./ui-capabilities.ts";
@@ -11,17 +11,27 @@ import {
 } from "./config-navigation.ts";
 
 type MenuItem = {value:string;label:string};
-const rowsFor=(screen:ConfigNavScreen, automatic:boolean):readonly MenuItem[]=>{
+export type ConfigNavigationOptions = {
+  allowedFeatures?: ReadonlySet<string>;
+  hideAdvisorSteer?: boolean;
+};
+const rowsFor=(screen:ConfigNavScreen, automatic:boolean, options: ConfigNavigationOptions = {}):readonly MenuItem[]=>{
   if(screen==="root")return CONFIG_ROOT;
   if(screen==="global")return CONFIG_GLOBAL;
-  if(screen==="features")return CONFIG_FEATURES;
+  if(screen==="features") {
+    return options.allowedFeatures
+      ? CONFIG_FEATURES.filter((item) => options.allowedFeatures!.has(item.value))
+      : CONFIG_FEATURES;
+  }
   if(screen==="overthink")return [
     {value:"overthink-toggle",label:"Automatic checks — "+(automatic?"On":"Off")+" (Enter to toggle)"},
   ];
-  if(screen==="advisor")return [
-    {value:"advisor-settings",label:"Backend, model and effort"},
-    {value:"advisor-steer",label:"Persistent advisor steering brief"},
-  ];
+  if(screen==="advisor")return options.hideAdvisorSteer
+    ? [{value:"advisor-settings",label:"Backend, model and effort"}]
+    : [
+      {value:"advisor-settings",label:"Backend, model and effort"},
+      {value:"advisor-steer",label:"Persistent advisor steering brief"},
+    ];
   return [{value:"btw-settings",label:"Open BTW's inherited backend settings"}];
 };
 
@@ -29,6 +39,7 @@ export function createConfigNavigationModal(
   state:ConfigNavState,
   settings:BroSettings,
   automatic = true,
+  options: ConfigNavigationOptions = {},
 ): (tui:TuiLike,theme:Theme,keys:unknown,done:(result:ConfigNavAction)=>void)=>Component {
   return (tui,theme,_keys,done)=>{
     let closed=false;
@@ -37,8 +48,8 @@ export function createConfigNavigationModal(
     const finish=(result:ConfigNavAction)=>{if(closed)return;closed=true;done(result);};
     const go=(screen:ConfigNavScreen)=>{
       state.screen=screen;
-      const items=rowsFor(screen, automatic) as SelectItem[];
-      list=new SelectList(items,Math.min(items.length,Math.max(1,modalHeight(tui)-10)),getSelectListTheme());
+      const items=rowsFor(screen, automatic, options) as SelectItem[];
+      list=new SelectList(items,Math.min(items.length,Math.max(1,modalHeight(tui)-10)),getBroSelectListTheme());
       list.onSelect=item=>choose(item.value);
       list.onCancel=back;
       tui.requestRender();

@@ -44,6 +44,8 @@ jobs:
       - name: Install minimum supported Pi
         run: npm install --no-save @earendil-works/pi-coding-agent@1.3.0 @earendil-works/pi-tui@1.3.0 typebox@1.3.27
       - run: npm test
+      - name: Verify Antigravity standalone artifact
+        run: npm run test:agy-artifact
       - name: Recompute synthetic reader benchmark (offline)
         run: node benchmark/recompute-reader.ts
       - name: Release metadata

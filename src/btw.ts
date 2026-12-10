@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { copyToClipboard } from "@earendil-works/pi-coding-agent";
+import { copyBroText } from "./ui-host.ts";
 import { execute as executeBackend, textProgressThrottle, type BackendProgress, type BackendSelection } from "./backend.ts";
 import { buildBtwPrompt } from "./prompt.ts";
 import {
@@ -417,7 +417,7 @@ export async function openBtwModal(
 					return;
 				}
 				try {
-					await copyToClipboard(text);
+					await copyBroText(text);
 					modal.setNotice(all ? "Copied the full thread to the clipboard." : "Copied the latest answer to the clipboard.", "success");
 				} catch (error) {
 					modal.setNotice(`Copy failed: ${errorMessage(error)}`, "error");

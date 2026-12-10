@@ -2,6 +2,24 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.42.0] - 2026-12-10
+
+### Highlights
+
+- Added `agy-bro`, a standalone terminal TUI CLI for Google Antigravity (`agy` CLI) supporting `simplify`, `show`, `elevate`, `remember-me`, `overthink`, `config`, `doctor`, `preferences`, `advisor-steer`, `mode`, `sessions`, `install`, and `uninstall` without requiring Pi to be installed.
+- Added the bundled Antigravity plugin (`plugins/antigravity/`, installed via `agy-bro install`) exposing read-only `about_user` personal memories and `bro_advisor` independent second opinions over stdio MCP with lifecycle hooks and `BRO_INTERNAL_CHILD=1` recursion isolation.
+- Decoupled Bro's shared storage/UI paths so personal memories, response preferences, and durable advisor steering are shared under `~/.pi/agent/` while Antigravity settings and private session sidecars stay isolated under `~/.pi/agent/bro-agy/`.
+
+### Added
+
+- Standalone Antigravity runtime, `transcript_full.jsonl` adapter, private session sidecar store, `TuiAltScreen` modal host, self-contained `hook.js` / `mcp.js` plugin bundles, and offline artifact verification (`npm run build:agy`, `npm run test:agy-artifact`).
+- [Antigravity guide](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/antigravity.md) documenting installation, MCP tool boundaries, CLI commands, and storage isolation.
+
+### Changed
+
+- Marked `@earendil-works/pi-ai`, `@earendil-works/pi-coding-agent`, and `typebox` as optional peer dependencies while keeping `@earendil-works/pi-tui` required so `npm install -g pi-bro` runs `agy-bro` standalone cleanly.
+- Updated `cleanChildEnv` to strip Orca/Antigravity session/IPC variables and set `BRO_INTERNAL_CHILD=1` while preserving user CLI config/auth environment overrides.
+
 ## [0.41.2] - 2026-12-03
 
 ### Changed

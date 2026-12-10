@@ -78,8 +78,56 @@ jobs:
     if: github.event_name != 'workflow_dispatch' || inputs.verify_only != true
     uses: ./.github/workflows/pig.yml
 
-  release:
+  pack:
+    if: github.event_name != 'workflow_dispatch' || inputs.verify_only != true
     needs: [verify, verify-pig]
+    runs-on: ubuntu-latest
+    outputs:
+      packed: ${{ steps.prep.outputs.packed }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - name: Check publish target and align tag if re-running release
+        id: prep
+        run: |
+          set -eu
+          V=$(node -p "require('./package.json').version")
+          if npm view "pi-bro@$V" version >/dev/null 2>&1; then
+            echo "npm already has $V; skipping pack"
+            echo "packed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          TAG="v$V"
+          git fetch --tags --force
+          if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
+            git checkout --force "$TAG"
+          fi
+          git rev-parse HEAD > pack-commit.txt
+          echo "packed=true" >> "$GITHUB_OUTPUT"
+      - if: steps.prep.outputs.packed == 'true'
+        run: npm ci
+      - if: steps.prep.outputs.packed == 'true'
+        run: npm run build:agy
+      - if: steps.prep.outputs.packed == 'true'
+        run: npm run test:agy-artifact
+      - if: steps.prep.outputs.packed == 'true'
+        run: npm pack --ignore-scripts
+      - if: steps.prep.outputs.packed == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: npm-tarball
+          path: |
+            pi-bro-*.tgz
+            pack-commit.txt
+
+  release:
+    if: github.event_name != 'workflow_dispatch' || inputs.verify_only != true
+    needs: [verify, verify-pig, pack]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -115,6 +163,16 @@ jobs:
           git checkout --force "$TAG"
           test "$(node -p "require('./package.json').version")" = "$V"
 
+      - if: needs.pack.outputs.packed == 'true'
+        uses: actions/download-artifact@v4
+        with:
+          name: npm-tarball
+          path: .
+
+      - if: needs.pack.outputs.packed == 'true'
+        name: Verify packed commit matches tag
+        run: test "$(cat pack-commit.txt)" = "$(git rev-parse HEAD)"
+
       - name: Publish to npm
         env:
           V: ${{ steps.v.outputs.version }}
@@ -124,7 +182,7 @@ jobs:
             echo "npm already has $V"
             exit 0
           fi
-          npm publish --access public --provenance --ignore-scripts
+          npm publish ./pi-bro-"$V".tgz --access public --provenance --ignore-scripts
 
       - name: GitHub release
         env:

@@ -27,6 +27,8 @@ Restart Pi or run `/reload`, then verify your setup:
 
 Want to try it without installing? Run `pi -e npm:pi-bro`. To install from GitHub, use `pi install git:github.com/tranhoangnguyen03/pi-bro`.
 
+Using **Antigravity** (`agy` CLI) instead of Pi? Install `npm install -g pi-bro && agy-bro install` and see the [Antigravity guide](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/antigravity.md).
+
 ## Try it in 30 seconds
 
 On first use, Bro uses your active physical Pi model automatically—no extra CLI needed. Paste this into Pi:
@@ -76,7 +78,7 @@ Browse by task in the **[docs home](https://github.com/tranhoangnguyen03/pi-bro/
 
 ## Requirements
 
-- Pi `>=1.3.0` and Node.js `>=22.19.0`. Overthink always uses the host Pi model, independently of Bro's backend configuration.
+- Pi `>=1.3.0` and Node.js `>=22.19.0`. In Pi, Overthink always uses the host Pi model independently of Bro's backend configuration (for Antigravity, see the [Antigravity guide](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/antigravity.md)).
 - macOS or Linux. Windows is untested; there, cancelling stops only the backend's direct process, not anything it started.
 - **Built-in Pi backend** (zero extra install) or at least one supported CLI on your `PATH`, signed in once from your terminal:
 
