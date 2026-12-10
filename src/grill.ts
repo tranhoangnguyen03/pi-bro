@@ -1,5 +1,6 @@
 import { matchesKey } from "@earendil-works/pi-tui";
-import { copyToClipboard, type ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import { copyBroText } from "./ui-host.ts";
 import { execute as executeBackend } from "./backend.ts";
 import { ComposerModal } from "./composer-modal.ts";
 import { BTW_CONTEXT_MAX, BTW_CONTEXT_TURNS, formatBtwTranscript } from "./btw.ts";
@@ -214,7 +215,7 @@ export async function openGrillModal(
         const text = thread.turns.at(-1)?.answer || "";
         if (!text.trim()) { modal.setNotice("Nothing to copy yet.", "warning"); return; }
         try {
-          await (options.copy ?? copyToClipboard)(text);
+          await (options.copy ?? copyBroText)(text);
           if (!closed) modal.setNotice("Copied the latest reply to the clipboard.", "success");
         } catch (error) {
           if (!closed) modal.setNotice(`Copy failed: ${errorMessage(error)}`, "error");

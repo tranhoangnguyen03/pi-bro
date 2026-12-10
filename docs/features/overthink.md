@@ -65,4 +65,5 @@ Overthink stores the global automatic opt-in in `getAgentDir()/bro-overthink-def
 - The second look is self-criticism by the **same** model; it is not an independent external review. Use `bro_advisor` when a genuinely separate view matters.
 - Automatic checks run at Pi's `agent_settled` lifecycle event (supported from Pi 1.3), not `agent_end`. Only a normal final settlement with no queued messages may start a check. A new turn, model change, compaction, or branch move cancels or invalidates stale checks.
 - Running `pi-heads-up` and Overthink together causes **two extra calls** on overlapping turns. Disable one when evaluating attention cost or billing.
+- In Antigravity (`agy-bro overthink`), Overthink is manual only and runs the configured `explain` backend on a serialized transcript; see the [Antigravity guide](../antigravity.md).
 - Host events, provider compatibility with numbered review copies, and cache accounting vary. See [manual qualification](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/TESTING.md) and the [pilot evaluation plan](https://github.com/tranhoangnguyen03/pi-bro/blob/main/docs/plans/2026-11-25-overthink-replacement-eval.md).

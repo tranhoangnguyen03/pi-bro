@@ -1,6 +1,6 @@
 # Set up models and preferences
 
-[Docs home](../README.md) · [All commands](commands.md) · [Safety and permissions](data-and-permissions.md)
+[Docs home](../README.md) · [All commands](commands.md) · [Safety and permissions](data-and-permissions.md) · [Antigravity CLI](../antigravity.md)
 
 ## Settings
 

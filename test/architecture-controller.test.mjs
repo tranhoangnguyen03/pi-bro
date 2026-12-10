@@ -32,7 +32,7 @@ async function fixture(t) {
 
 test('controller uses BTW-selected inspection, imports docs and exposes existing browser/preferences controls', async t => {
   const root = await fixture(t);
-  await fs.writeFile(settings.PREFERENCES_FILE, 'Use plain language.');
+  await fs.writeFile(settings.preferencesFile(), 'Use plain language.');
   await withFakeExecutable('claude', cli(JSON.stringify(doc)), async bin => {
     const result = await generateArchitecture({ cwd: root }, '', new AbortController().signal);
     const call = JSON.parse(await fs.readFile(join(bin, 'observed.json'), 'utf8'));

@@ -9,16 +9,18 @@ those are historical records.
 
 ## Files
 
-Production code lives in `src/` and is published as TypeScript source (no build step):
+Pi loads extension TypeScript directly from `src/` (no build step for Pi), while the standalone `agy-bro` CLI (`dist/`) and Antigravity plugin bundles (`plugins/antigravity/dist/{hook.js,mcp.js}`) are built via `npm run build:agy` (`tsc -p tsconfig.agy.json` + `esbuild`, invoked automatically by `prepack` and `npm test`):
 
 - **`session-state.ts`** — restores private per-branch BTW, Grill and Simplify state from Pi custom session entries. Reads legacy Show entries into the unified Simplify result; new runs write only the unified snapshot. The same restore runs on `session_start` and `session_tree`; saved-entry fingerprints prevent redundant appends on unchanged reopen/close.
 - **`bro.ts`** — the Pi extension entry point, `/bro` command routing and completion, session lifecycle wiring, and barrel re-exports.
-- **`overthink.ts`, `overthink-state.ts`** — automatic same-model second look on settled Pi turns; one actionable finding (with optional label and `[#n]`-resolved evidence) or silence, stored in private session custom entries plus global opt-in. Never use Bro's separate SDK/CLI backend. `buildOverthinkReviewContext` keeps the projected conversation prefix untouched (preserving provider reasoning/tool-call pairing and prompt-cache reuse) and appends a numbered `[#n]` Source index in the review prompt, tagging compaction/branch summaries and tool results explicitly. Only `agent_settled` (supported from Pi 1.3) schedules automatic checks; pilot uses the `"all"` gate while retaining `"substantive"` (`>= 3` tool results across the settled run) as fallback. Legacy global and per-branch empty question lists stay opted out for inheriting sessions without rewriting saved files or notes until explicitly re-enabled.
+- **`advisor.ts`**, **`advisor-core.ts`** — `bro_advisor` Pi tool registration (`advisor.ts`) and shared host-agnostic snapshot builder, steering loader, and consultation runner (`advisor-core.ts`).
+- **`paths.ts`**, **`ui-host.ts`**, **`convert-llm.ts`**, **`backends/pi-helpers.ts`** — host-decoupled shared/state path resolution (`getSharedDir` vs `getStateDir`), standalone ANSI themes + OS/OSC52 clipboard fallback, pure `convertToLlm` port, and zero-SDK Pi selection helpers.
+- **`overthink.ts`**, **`overthink-state.ts`**, **`overthink-viewer.ts`** — automatic same-model second look on settled Pi turns (`overthink.ts`), pure review/state helpers (`overthink-state.ts`), and shared modal viewer (`overthink-viewer.ts`). Never use Bro's separate SDK/CLI backend in Pi.
+- **`antigravity/`** (`cli.ts`, `env-agy.ts`, `hook.ts`, `mcp.ts`, `overthink.ts`, `session-store.ts`, `transcript.ts`, `tui-host.ts`) and **`plugins/antigravity/`** — standalone `agy-bro` TUI CLI over `@earendil-works/pi-tui`, Antigravity `transcript_full.jsonl` adapter, private sidecar/live session store, and stdio MCP + hook plugin (`scripts/build-agy.mjs`, `tsconfig.agy.json`).
 - **`architecture.ts`** — `/bro architecture` orchestration: staged project, explicit bundled skill, restricted source inspection using the existing review execution contract, guarded import and progress.
 - **`resources/architecture-docs/`** — architecture-writing references, read-only inventory, offline graph renderer and output checker; packaged with Bro. The pipeline validates source/target hashes and restricts imported files to `docs/architecture/`. No persistent repo memory or new backend selection.
 - **`doctor.ts`** — `/bro doctor` diagnostics, CLI version/auth probes, Agy model catalog/usage parsing, and `/bro config` modal launch wiring.
-- **`show.ts`** — `/show` transcript capture, argument parsing, CSP-guarded HTML/Mermaid page generation, and model call. The vendored Mermaid bundle loads only when rendering a sequence diagram and works offline.
-- **`advisor.ts`** — the `bro_advisor` tool registration, context snapshot builder, session/durable steering state, and progress orchestration.
+- **`show.ts`** — `/show` transcript capture, argument parsing, CSP-guarded HTML/Mermaid page generation, and model call. The vendored Mermaid bundle loads only when rendering diagrams and works offline.
 - **`btw.ts`** — `/bro btw` side-conversation state, native continuation/reseed policy, and composer commands. **`composer-modal.ts`** is the shared Markdown reader and input used by BTW, Simplify, Grill Me, and Remember Me.
 - **`elevate-engine.ts`** — independent discovery and rewrite prompts, strict discovery JSON parser, user selection and scope guards.
 - **`elevate.ts`** — `/bro elevate` UI, draft capture, context filtering, backend calls, cancellation and copy-only handoff.
@@ -265,13 +267,15 @@ proof of real-provider permission enforcement or abrupt shutdown durability.
 Each retained test should detect a specific failure that a cheaper existing test would miss. Review its risk, distinct coverage, execution cost, and maintenance cost when touching it. Replace redundant render/text assertions with behavior checks; retain tests for trust boundaries, data loss, cancellation, state recovery, and public integration. Do not set test-count targets or build another test-review framework.
 
 ```sh
-npm test                                   # typecheck, node tests, test/smoke-test.sh
+npm test                                   # typecheck, build:agy, docs:check, unit tests, smoke-test.sh
+npm run build:agy                          # build dist/ (agy-bro CLI) and plugins/antigravity/dist/{hook,mcp}.js
+npm run test:agy-artifact                  # offline tarball install without Pi SDK + standalone plugin probe
 npm pack --dry-run                         # published file list
 node .github/scripts/release-utils.mjs selftest
 npm run benchmark:dry-run                  # manual live benchmark: see benchmark/README.md
 ```
 
-Extension tests and helpers live in `test/`; benchmark tests stay in `benchmark/`. `npm test` discovers `*.test.ts` and `*.test.mjs` in both directories. Real-CLI and PiG qualification scripts under `test/qualification/` run only in their dedicated CI lanes. CI runs `npm test` on Node 22.19.0/Linux and Node 24/macOS with the normal locked dependencies, plus Node 24/Linux with Pi pinned to the supported 1.3.0 floor. The Linux floor run also checks release metadata and synthetic benchmark regeneration; there is no second identical Pi-floor job.
+Extension tests and helpers live in `test/`; benchmark tests stay in `benchmark/`. `npm test` discovers `*.test.ts` and `*.test.mjs` in both directories. Real-CLI and PiG qualification scripts under `test/qualification/` run only in their dedicated CI lanes. CI runs `npm test` on Node 22.19.0/Linux and Node 24/macOS with the normal locked dependencies, plus Node 24/Linux with Pi pinned to the supported 1.3.0 floor. The Linux floor run also runs `npm run test:agy-artifact`, checks release metadata, and checks synthetic benchmark regeneration; there is no second identical Pi-floor job.
 
 Review tests: `review.test.ts` (capture/schema/prompts), `review-modal.test.mjs` (rendering, captured/unresolved evidence), `review-ux.test.mjs` (navigation and visible save recovery), `review-session.test.mjs` and `review-regeneration.test.mjs` (fake-CLI controller/save/recovery), `review-versions.test.mjs` (current schema and rejected prototype schemas), and `review-doctor.test.mjs` (review-only backend selection). Adapter tests keep BTW/native-session behavior separate from stateless review. Add regressions to the existing owner; do not create another generic harness.
 

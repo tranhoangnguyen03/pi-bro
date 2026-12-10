@@ -1,6 +1,18 @@
 import { existsSync } from "node:fs";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { ADVISOR_STEERING_FILE, ADVISOR_TOOL_NAME, registerAdvisorTool } from "./advisor.ts";
+import {
+	copyToClipboard,
+	getAgentDir,
+	getMarkdownTheme,
+	getSelectListTheme,
+	getSettingsListTheme,
+	resolveModelScopeWithDiagnostics,
+	SettingsManager,
+	type ExtensionAPI,
+	type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import { configureBroPaths } from "./paths.ts";
+import { configureBroUiHost } from "./ui-host.ts";
+import { advisorSteeringFile, ADVISOR_TOOL_NAME, registerAdvisorTool } from "./advisor.ts";
 import {
 	type BtwThread,
 	bindBtwBackend,
@@ -8,7 +20,7 @@ import {
 	parseBtwArguments,
 	resolveBtwThread,
 } from "./btw.ts";
-import { doctorReport, showBroConfigModal } from "./doctor.ts";
+import { configurePiDoctorRuntime, doctorReport, showBroConfigModal } from "./doctor.ts";
 import { setPiHostContext, stopActiveBackendExecutions } from "./backend.ts";
 import { openElevateModal } from "./elevate.ts";
 import { openArchitectureDocs } from "./architecture.ts";
@@ -40,6 +52,10 @@ import {
 import { hasBroCustomUi } from "./ui-capabilities.ts";
 import { errorMessage, withDoctor } from "./util.ts";
 import { BTW_SESSION_ENTRY, GRILL_SESSION_ENTRY, SHOW_SESSION_ENTRY, SIMPLIFY_SESSION_ENTRY, restorePrivateBroState } from "./session-state.ts";
+
+configureBroPaths({ sharedDir: getAgentDir, stateDir: getAgentDir });
+configureBroUiHost({ getMarkdownTheme, getSelectListTheme, getSettingsListTheme, copyToClipboard });
+configurePiDoctorRuntime({ getAgentDir, resolveModelScopeWithDiagnostics, SettingsManager });
 
 export * from "./util.ts";
 export * from "./ui-capabilities.ts";
@@ -388,7 +404,7 @@ export default async function bro(pi: ExtensionAPI) {
 				const active = pi.getActiveTools().includes(ADVISOR_TOOL_NAME);
 				ctx.ui.notify(
 					active
-						? `Bro advisor is available -- the executor agent can call bro_advisor. Use /bro config for its model/effort, /bro advisor-steer for session steering, ${ADVISOR_STEERING_FILE} for standing steering, or /bro doctor for full diagnostics.`
+						? `Bro advisor is available -- the executor agent can call bro_advisor. Use /bro config for its model/effort, /bro advisor-steer for session steering, ${advisorSteeringFile()} for standing steering, or /bro doctor for full diagnostics.`
 						: "Bro advisor is unavailable in this runtime. Use /bro doctor for full diagnostics, /bro config for its model/effort, or /bro advisor-steer for session steering.",
 					active ? "info" : "warning",
 				);

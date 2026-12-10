@@ -7,3 +7,5 @@ coverage/
 benchmark/.work/
 .bro*
 .pi/
+dist/
+plugins/antigravity/dist/

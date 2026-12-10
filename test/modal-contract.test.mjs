@@ -607,7 +607,7 @@ test("modal kit: an editor that does not fit asks for a bigger terminal and bloc
 });
 
 test("modal kit: an unusable preferences file keeps its fix-it hint visible at 80x24", async () => {
-	await writeFile(settingsModule.PREFERENCES_FILE, "x".repeat(70 * 1024));
+	await writeFile(settingsModule.preferencesFile(), "x".repeat(70 * 1024));
 	try {
 		const mounted = await mount((ctx) => explainModal.showPreferencesModal(ctx), "fullscreen", 80, 24);
 		const shown = mounted.component.render(hostLayout(mounted.overlay, 80, 24).width).map((line) => stripVTControlCharacters(line)).join(" ");
@@ -615,7 +615,7 @@ test("modal kit: an unusable preferences file keeps its fix-it hint visible at 8
 		mounted.component.handleInput("\x1b");
 		await mounted.closed;
 	} finally {
-		await rm(settingsModule.PREFERENCES_FILE, { force: true });
+		await rm(settingsModule.preferencesFile(), { force: true });
 	}
 });
 

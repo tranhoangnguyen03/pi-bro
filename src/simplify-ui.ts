@@ -1,6 +1,6 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { stripVTControlCharacters } from "node:util";
-import { copyToClipboard } from "@earendil-works/pi-coding-agent";
+import { copyBroText } from "./ui-host.ts";
 import { matchesKey } from "@earendil-works/pi-tui";
 import { ComposerModal } from "./composer-modal.ts";
 import { latestAssistant, simplify, type BroResult } from "./explain-modal.ts";
@@ -165,7 +165,7 @@ export async function openSimplifyWorkflow(ctx: ExtensionCommandContext, state: 
     };
     const copy = () => {
       if (!state.result?.text) { modal.setNotice("Nothing to copy yet.", "warning"); return; }
-      void copyToClipboard(state.result.text)
+      void copyBroText(state.result.text)
         .then(() => { if (!closed) modal.setNotice("Result copied.", "success"); })
         .catch(error => { if (!closed) modal.setNotice("Copy failed: " + errorMessage(error), "error"); });
     };

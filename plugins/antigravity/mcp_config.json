@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "pi-bro": {
+      "command": "node",
+      "args": ["${PLUGIN_ROOT}/dist/mcp.js"],
+      "timeoutSeconds": 660
+    }
+  }
+}

@@ -120,7 +120,7 @@ export function captureElevateContext(entries: readonly unknown[], mode: Elevate
   for (const entry of entries) {
     const record = object(entry);
     const message = record?.type === "message" ? object(record.message) : undefined;
-    if (!message || message.stopReason === "abort") continue;
+    if (!message || message.stopReason === "abort" || message.stopReason === "aborted") continue;
     const role = message.role;
     if (role !== "user" && role !== "assistant" && !(mode === "full" && role === "toolResult")) continue;
     const content: unknown[] = [];

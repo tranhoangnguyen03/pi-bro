@@ -1,7 +1,7 @@
-import { getAgentDir } from "@earendil-works/pi-coding-agent";
 import { randomUUID } from "node:crypto";
 import { lstat, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { getSharedDir, getStateDir } from "./paths.ts";
 import {
 	type BackendSelection,
 	AGY_EFFORTS,
@@ -460,11 +460,11 @@ export function effortDisplay(resolved: { pair: ModelEffortPair; family?: AgyMod
 }
 
 export function settingsFile(): string {
-	return join(getAgentDir(), "bro-settings.json");
+	return join(getStateDir(), "bro-settings.json");
 }
 
 export async function ensureSettingsFile(): Promise<void> {
-	await mkdir(getAgentDir(), { recursive: true });
+	await mkdir(getStateDir(), { recursive: true });
 	try {
 		const envModel = process.env.PI_BRO_MODEL?.trim();
 		const host = getPiHostContext();
@@ -581,7 +581,7 @@ export function settingsPayload(settings: BroSettings): Record<string, unknown> 
 
 export async function writeSettings(settings: BroSettings): Promise<void> {
 	// ponytail: last writer wins across concurrent Pi processes; add locking only if that becomes a common workflow.
-	await mkdir(getAgentDir(), { recursive: true });
+	await mkdir(getStateDir(), { recursive: true });
 	const file = settingsFile();
 	let target = file;
 	let exists = false;
@@ -609,9 +609,8 @@ export async function writeSettings(settings: BroSettings): Promise<void> {
 }
 
 export function preferencesFile(): string {
-	return join(getAgentDir(), "bro-preferences.md");
+	return join(getSharedDir(), "bro-preferences.md");
 }
-export const PREFERENCES_FILE = preferencesFile();
 // Larger files are rejected before reading, even by the editor; the prompt limit is MAX_PREFERENCES_CHARS.
 export const MAX_PREFERENCES_FILE_BYTES = 64 * 1024;
 

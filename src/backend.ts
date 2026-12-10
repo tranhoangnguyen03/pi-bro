@@ -7,17 +7,22 @@ import {
 	type BackendAccess, type BackendExecuteOptions, type BackendFeature, type BackendOnProgress,
 	type BackendOutcome, type BackendProgress, type BackendRequest, type BackendSelection,
 } from "./backends/contract.ts";
-import { executePi, getPiHostContext, type PiHostContext } from "./backends/pi.ts";
+import { getPiHostContext, type PiHostContext } from "./backends/pi-helpers.ts";
 
 export * from "./backends/contract.ts";
 export { agyFailureMessage, agySelection, advisorFlagErrorHint, parseBtwAgyLine } from "./backends/agy.ts";
-export { beginAttempt, frameStdoutLines, MAX_STDOUT_LINE_CHARS } from "./backends/cli-process.ts";
+export { beginAttempt, cleanChildEnv, frameStdoutLines, MAX_STDOUT_LINE_CHARS } from "./backends/cli-process.ts";
 export {
-	bridgePiRuntimeForCatalog, getPiHostContext, piEffectiveEffort, piPhysicalModel,
+	getPiHostContext, piEffectiveEffort, piPhysicalModel,
 	piScopedThinkingLevel, piToolAllowlist, setPiHostContext, splitPiModel,
 	type PiHostContext, type PiPhysicalModel,
-} from "./backends/pi.ts";
+} from "./backends/pi-helpers.ts";
 export { verifyCliSubscription } from "./cli-auth.ts";
+
+export async function bridgePiRuntimeForCatalog(host: PiHostContext | undefined, agentDir: string) {
+	const { bridgePiRuntimeForCatalog: bridge } = await import("./backends/pi.ts");
+	return bridge(host, agentDir);
+}
 
 // Shared internal execution boundary for explain, show, btw, advisor, and review.
 // This implements docs/plans/2026-09-22-shared-backend-design.md across all supported backends
@@ -27,6 +32,13 @@ export { verifyCliSubscription } from "./cli-auth.ts";
 // For Guided Review (`feature: "review"`), Claude and Pi enforce strict file-only inspection;
 // Agy and Codex run inside their own sandbox with shell available, and the UI owns telling
 // the user via `reviewBackendNotice`.
+
+let piBackendAllowed = true;
+
+/** Enable or disable the in-process Pi backend for the current host runtime. */
+export function setAllowPiBackend(allowed: boolean): void {
+	piBackendAllowed = allowed;
+}
 
 // Per-backend truth, not one shared sentence: Codex has a read-only sandbox, Agy's
 // sandbox only restricts terminal commands and still lets it write inside the project. Kept short
@@ -84,11 +96,15 @@ async function executeOnce(
 	const killEscalationMs = options?.killEscalationMs ?? DEFAULT_KILL_ESCALATION_MS;
 	const deadlineMs = options?.deadlineMs ?? backendDeadlineMs(request.feature, request.access);
 	if (selection.backend === "pi") {
+		if (!piBackendAllowed) {
+			return { status: "failure", message: "The in-process Pi backend is unavailable in Antigravity. Choose Agy, Codex, or Claude in `agy-bro config`." };
+		}
 		// Same shape checks every other adapter performs, so a corrupt runtime tag fails as an outcome
 		// instead of throwing a TypeError out of execute().
 		if (invalidModelEffortSelection(selection, PI_EFFORTS)) {
 			return { status: "failure", message: "Unsupported Pi selection: check the model (<provider>/<id>) and effort (minimal, low, medium, high, xhigh or max)." };
 		}
+		const { executePi } = await import("./backends/pi.ts");
 		return executePi(request, selection, signal, onProgress, killEscalationMs, deadlineMs, host ?? getPiHostContext(), options?.piCreateSession);
 	}
 	if (selection.backend === "codex") {
