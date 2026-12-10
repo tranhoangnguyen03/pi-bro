@@ -60,7 +60,7 @@ export async function checkDocs(root) {
   for(const cmd of values)if(!new RegExp('\\/bro\\s+'+cmd+'\\b').test(reference))errs.push(`docs/reference/commands.md: undocumented registered subcommand /bro ${cmd}`);
  }
  const pkg=JSON.parse(await readFile(join(root,'package.json'),'utf8'));
- for(const file of ['docs/README.md','docs/getting-started.md','docs/user-guide.md','docs/feature-map.md','docs/examples.md','docs/antigravity.md','docs/features','docs/reference'])if(!pkg.files?.includes(file))errs.push(`package.json: user docs missing from npm files list: ${file}`);
+ for(const file of ['docs/README.md','docs/getting-started.md','docs/user-guide.md','docs/feature-map.md','docs/examples.md','docs/features','docs/reference'])if(!pkg.files?.includes(file))errs.push(`package.json: user docs missing from npm files list: ${file}`);
  const readme=await readFile(join(root,'README.md'),'utf8');
  if(!/\/bro simplify text [^\n<]{15,}/.test(readme))errs.push('README.md: expected a fully runnable first-use example');
  if(readme.includes('/bro simplify file docs/report.pdf'))errs.push('README.md: unmarked placeholder in first-use commands');

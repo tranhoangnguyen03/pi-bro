@@ -1,26 +1,25 @@
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
-import type {
-	ExtensionAPI,
-	ExtensionCommandContext,
-	ModelRuntime,
-	SettingsManager as PiSettingsManager,
-	getAgentDir as piGetAgentDir,
-	resolveModelScopeWithDiagnostics as piResolveModelScopeWithDiagnostics,
+import {
+	getAgentDir,
+	resolveModelScopeWithDiagnostics,
+	SettingsManager,
+	type ExtensionAPI,
+	type ExtensionCommandContext,
 } from "@earendil-works/pi-coding-agent";
 import {
 	ADVISOR_COMPATIBILITY,
-	advisorSteeringFile,
+	ADVISOR_STEERING_FILE,
 	ADVISOR_TOOL_NAME,
 	advisorAgyCompatible,
 	readAdvisorSteering,
 	resolveAdvisorState,
-} from "./advisor-core.ts";
-import { agyFailureMessage, piEffectiveEffort, reviewBackendNotice, splitPiModel, verifyCliSubscription } from "./backend.ts";
+} from "./advisor.ts";
+import { agyFailureMessage, bridgePiRuntimeForCatalog, piEffectiveEffort, reviewBackendNotice, splitPiModel, verifyCliSubscription } from "./backend.ts";
 import { resolveCliChildAuth } from "./cli-auth.ts";
 import { createConfigModal } from "./config-ui.ts";
-import { createConfigNavigationModal, type ConfigNavigationOptions } from "./config-navigation-ui.ts";
+import { createConfigNavigationModal } from "./config-navigation-ui.ts";
 import { type ConfigNavAction, type ConfigNavState } from "./config-navigation.ts";
 import { showBroModal, showPreferencesModal, showAdvisorSteerModal } from "./explain-modal.ts";
 import { openBroOverlay } from "./modal-kit.ts";
@@ -104,17 +103,13 @@ export function parseAgyModels(output: string): AgyModelFamily[] {
 	return [...families.values()];
 }
 
-export async function listAgyModels(
-	pi: ExtensionAPI,
-	signal?: AbortSignal,
-	doctorCommand = "/bro doctor",
-): Promise<AgyModelFamily[]> {
+export async function listAgyModels(pi: ExtensionAPI, signal?: AbortSignal): Promise<AgyModelFamily[]> {
 	const result = await probeCli(pi, "agy", ["models"], signal, 30_000);
-	if (result.killed || result.code !== 0) throw new Error(agyFailureMessage("list models", result, doctorCommand));
+	if (result.killed || result.code !== 0) throw new Error(agyFailureMessage("list models", result));
 	try {
 		return parseAgyModels(result.stdout);
 	} catch (error) {
-		throw new Error(withDoctor(error, doctorCommand));
+		throw new Error(withDoctor(error));
 	}
 }
 
@@ -155,36 +150,13 @@ export async function listCodexModels(codexHome?: string): Promise<CodexModelCho
 	return parseCodexModelsCache(raw);
 }
 
-type PiDoctorRuntime = {
-	getAgentDir: typeof piGetAgentDir;
-	resolveModelScopeWithDiagnostics: typeof piResolveModelScopeWithDiagnostics;
-	SettingsManager: typeof PiSettingsManager;
-};
-
-let piDoctorRuntime: PiDoctorRuntime | undefined;
-
-/** Register Pi SDK helpers from the Pi entrypoint so listPiModels never relies on speculative runtime imports. */
-export function configurePiDoctorRuntime(runtime: PiDoctorRuntime): void {
-	piDoctorRuntime = runtime;
-}
-
 // The Pi backend's selectable models: the configured scoped models (enabledModels) when present,
 // else every model with configured auth. Physical models only -- a virtual model routes elsewhere
 // and cannot be driven as a standalone in-process session. This never makes a model request.
 export async function listPiModels(
 	ctx: ExtensionCommandContext,
 	signal?: AbortSignal,
-): Promise<{ models: PiModelChoice[]; scope: "scoped" | "available"; diagnostics: string[]; modelRuntime: ModelRuntime }> {
-	if (!ctx.modelRegistry) {
-		throw new Error("Pi host model registry is unavailable outside a live Pi session.");
-	}
-	let runtime = piDoctorRuntime;
-	if (!runtime) {
-		const piPkg = "@earendil-works/" + "pi-coding-agent";
-		runtime = (await import(piPkg)) as PiDoctorRuntime;
-	}
-	const { getAgentDir, resolveModelScopeWithDiagnostics, SettingsManager } = runtime;
-	const { bridgePiRuntimeForCatalog } = await import("./backend.ts");
+): Promise<{ models: PiModelChoice[]; scope: "scoped" | "available"; diagnostics: string[]; modelRuntime: Awaited<ReturnType<typeof bridgePiRuntimeForCatalog>> }> {
 	let projectTrusted = true;
 	try { projectTrusted = ctx.isProjectTrusted?.() ?? true; } catch { projectTrusted = false; }
 	const settingsManager = SettingsManager.create(ctx.cwd, getAgentDir(), { projectTrusted });
@@ -261,11 +233,11 @@ async function probeCli(
 	}
 }
 
-async function checkAgyVersion(pi: ExtensionAPI, signal: AbortSignal, doctorCommand: string): Promise<string> {
+async function checkAgyVersion(pi: ExtensionAPI, signal: AbortSignal): Promise<string> {
 	const result = await probeCli(pi, "agy", ["--version"], signal, 10_000);
-	if (result.killed || result.code !== 0) throw new Error(agyFailureMessage("start", result, doctorCommand));
+	if (result.killed || result.code !== 0) throw new Error(agyFailureMessage("start", result));
 	const version = result.stdout.trim() || result.stderr.trim();
-	if (!version) throw new Error(`Agy returned no version information. Update Agy, then run \`${doctorCommand}\` again.`);
+	if (!version) throw new Error("Agy returned no version information. Update Agy, then run `/bro doctor` again.");
 	return version;
 }
 
@@ -278,30 +250,24 @@ function resolveCatalogSettings(
 	return { family: resolved.family, settings: { ...settings, ...resolved.pair } };
 }
 
-async function checkCliVersion(
-	pi: ExtensionAPI,
-	binary: string,
-	displayName: string,
-	signal: AbortSignal,
-	doctorCommand: string,
-): Promise<string> {
+async function checkCliVersion(pi: ExtensionAPI, binary: string, displayName: string, signal: AbortSignal): Promise<string> {
 	const result = await probeCli(pi, binary, ["--version"], signal, 10_000);
 	if (result.killed || result.code !== 0) {
 		const detail = result.stderr.trim() || result.stdout.trim();
 		throw new Error(
 			detail
-				? `${displayName} could not start: ${detail}\n\nRun \`${doctorCommand}\` for setup help.`
-				: `${displayName} could not start. Make sure ${displayName} is installed and on PATH, then run \`${doctorCommand}\`.`,
+				? `${displayName} could not start: ${detail}\n\nRun \`/bro doctor\` for setup help.`
+				: `${displayName} could not start. Make sure ${displayName} is installed and on PATH, then run \`/bro doctor\`.`,
 		);
 	}
 	const version = result.stdout.trim() || result.stderr.trim();
-	if (!version) throw new Error(`${displayName} returned no version information. Update ${displayName}, then run \`${doctorCommand}\` again.`);
+	if (!version) throw new Error(`${displayName} returned no version information. Update ${displayName}, then run \`/bro doctor\` again.`);
 	return version;
 }
 
 // Auth status only: a version/auth answer without a model request. A passing answer here
 // says the CLI starts and reports signed-in state -- it does not imply connectivity.
-async function checkClaudeAuth(pi: ExtensionAPI, signal: AbortSignal, doctorCommand: string): Promise<string> {
+async function checkClaudeAuth(pi: ExtensionAPI, signal: AbortSignal): Promise<string> {
 	const auth = resolveCliChildAuth("claude");
 	if (auth.subscription) {
 		const outcome = await verifyCliSubscription("claude", auth.env, signal, 5_000, 15_000, undefined, { bypassCache: true });
@@ -311,10 +277,10 @@ async function checkClaudeAuth(pi: ExtensionAPI, signal: AbortSignal, doctorComm
 	const result = await probeCli(pi, "claude", ["auth", "status"], signal, 15_000);
 	if (result.killed || result.code !== 0) {
 		const detail = result.stderr.trim() || result.stdout.trim();
-		throw new Error(detail ? `Claude auth status: ${detail}` : `Claude auth status is unknown. Sign in, then run \`${doctorCommand}\`.`);
+		throw new Error(detail ? `Claude auth status: ${detail}` : "Claude auth status is unknown. Sign in, then run `/bro doctor`.");
 	}
 	let status: unknown;
-	try { status = JSON.parse(result.stdout); } catch { throw new Error(`Claude returned unreadable auth status; sign in and retry \`${doctorCommand}\`.`); }
+	try { status = JSON.parse(result.stdout); } catch { throw new Error("Claude returned unreadable auth status; sign in and retry /bro doctor."); }
 	if (!isRecord(status) || status.loggedIn !== true) throw new Error("Claude is not signed in. Run `claude auth login`.");
 	return "authentication configured (not a connectivity test)";
 }
@@ -338,65 +304,33 @@ async function checkCodexAuth(pi: ExtensionAPI, signal: AbortSignal, cwd: string
 	return "authentication configured (not a connectivity test)";
 }
 
-async function checkAgyUsage(pi: ExtensionAPI, signal: AbortSignal, doctorCommand: string): Promise<string> {
+async function checkAgyUsage(pi: ExtensionAPI, signal: AbortSignal): Promise<string> {
 	const result = await probeCli(pi, "agy", ["-p", "/usage", "--output-format", "json", "--print-timeout", "30s", "--sandbox"], signal, 35_000);
-	if (result.killed || result.code !== 0) throw new Error(agyFailureMessage("check account usage", result, doctorCommand));
+	if (result.killed || result.code !== 0) throw new Error(agyFailureMessage("check account usage", result));
 	try {
 		return formatAgyUsage(JSON.parse(result.stdout));
 	} catch (error) {
-		throw new Error(withDoctor(error instanceof SyntaxError ? "Agy returned invalid usage data." : error, doctorCommand));
+		throw new Error(withDoctor(error instanceof SyntaxError ? "Agy returned invalid usage data." : error));
 	}
 }
 
-export type DoctorReportOptions = {
-	configCommand?: string;
-	doctorCommand?: string;
-	preferencesCommand?: string;
-	advisorSteerCommand?: string;
-	preferencesScopeLabel?: string;
-	capabilities?: readonly (typeof CAPABILITIES)[number][];
-	plain?: boolean;
-	allowPiBackend?: boolean;
-	advisorCheck?: () => Promise<{ ok: boolean; detail: string }> | { ok: boolean; detail: string };
-	extraChecks?: () => Promise<Array<{ name: string; ok: boolean; detail: string }>>;
-};
-
-export async function doctorReport(
-	pi: ExtensionAPI,
-	ctx: ExtensionCommandContext,
-	signal: AbortSignal,
-	options: DoctorReportOptions = {},
-): Promise<string> {
-	const configCommand = options.configCommand ?? "/bro config";
-	const doctorCommand = options.doctorCommand ?? "/bro doctor";
-	const preferencesCommand = options.preferencesCommand ?? "/bro preferences";
-	const advisorSteerCommand = options.advisorSteerCommand ?? "/bro advisor-steer";
-	const preferencesScopeLabel = options.preferencesScopeLabel ?? "Simplify, BTW, Elevate, Grill Me, Guided Review, and Overthink";
-	const checkedCapabilities = options.capabilities ?? CAPABILITIES;
-	const allowPiBackend = options.allowPiBackend ?? true;
+export async function doctorReport(pi: ExtensionAPI, ctx: ExtensionCommandContext, signal: AbortSignal): Promise<string> {
 	const lines: string[] = [];
 	let failed = false;
 	let settings: BroSettings | undefined;
 	let models: AgyModelFamily[] | undefined;
 	let agyVersion: string | undefined;
 	const findPiModel = (provider: string, id: string) => {
-		const model = ctx.modelRegistry?.find(provider, id);
+		const model = ctx.modelRegistry.find(provider, id);
 		return model?.api === "pi-virtual" ? undefined : model;
 	};
 	const hasPiAuth = (model: NonNullable<ReturnType<typeof findPiModel>>) =>
-		Boolean(ctx.modelRegistry?.hasConfiguredAuth(model));
+		ctx.modelRegistry.hasConfiguredAuth(model);
 	const pass = (name: string, detail: string) => lines.push(`- ✓ **${name}:** ${detail}`);
 	const fail = (name: string, error: unknown) => {
 		failed = true;
 		lines.push(`- ✗ **${name}:** ${errorMessage(error)}`);
 	};
-
-	if (options.extraChecks) {
-		for (const check of await options.extraChecks()) {
-			if (check.ok) pass(check.name, check.detail);
-			else fail(check.name, check.detail);
-		}
-	}
 
 	try {
 		settings = await readSettings();
@@ -407,7 +341,7 @@ export async function doctorReport(
 
 	try {
 		const preferences = await readPreferences();
-		pass("Preferences", preferences ? `${preferences.length.toLocaleString("en-US")} characters · used by ${preferencesScopeLabel} (not Advisor)` : `none — ${preferencesCommand} to add some`);
+		pass("Preferences", preferences ? `${preferences.length.toLocaleString("en-US")} characters · used by Simplify, BTW, Elevate, Grill Me, Guided Review, and Overthink (not Advisor)` : "none — /bro preferences to add some");
 	} catch (error) {
 		fail("Preferences", error);
 	}
@@ -415,7 +349,7 @@ export async function doctorReport(
 	// Probe only the backends some feature actually selects: a Claude/Codex-only setup never
 	// requires Agy to be installed, and vice versa.
 	const backendInUse = (backend: BackendName) => settings
-		? checkedCapabilities.some(capability => capabilityBackend(settings, capability) === backend)
+		? CAPABILITIES.some(capability => capabilityBackend(settings, capability) === backend)
 		: backend === "agy";
 	const agyInUse = backendInUse("agy");
 	const piInUse = backendInUse("pi");
@@ -423,7 +357,7 @@ export async function doctorReport(
 	let agyStarted = false;
 	if (agyInUse) {
 		try {
-			agyVersion = await checkAgyVersion(pi, signal, doctorCommand);
+			agyVersion = await checkAgyVersion(pi, signal);
 			pass("Agy", agyVersion);
 			agyStarted = true;
 		} catch (error) {
@@ -433,7 +367,7 @@ export async function doctorReport(
 
 		if (agyStarted) {
 			try {
-				models = await listAgyModels(pi, signal, doctorCommand);
+				models = await listAgyModels(pi, signal);
 				pass("Model catalog", `${models.length} model${models.length === 1 ? "" : "s"} available`);
 			} catch (error) {
 				if (signal.aborted) throw error;
@@ -441,7 +375,7 @@ export async function doctorReport(
 			}
 
 			try {
-				await checkAgyUsage(pi, signal, doctorCommand);
+				await checkAgyUsage(pi, signal);
 				pass("Account", "connected");
 			} catch (error) {
 				if (signal.aborted) throw error;
@@ -460,13 +394,13 @@ export async function doctorReport(
 			continue;
 		}
 		try {
-			pass(label, await checkCliVersion(pi, backend, label, signal, doctorCommand));
+			pass(label, await checkCliVersion(pi, backend, label, signal));
 		} catch (error) {
 			if (signal.aborted) throw error;
 			fail(label, error);
 		}
 		try {
-			pass(`${label} auth`, await (backend === "claude" ? checkClaudeAuth(pi, signal, doctorCommand) : checkCodexAuth(pi, signal, ctx.cwd)));
+			pass(`${label} auth`, await (backend === "claude" ? checkClaudeAuth(pi, signal) : checkCodexAuth(pi, signal, ctx.cwd)));
 		} catch (error) {
 			if (signal.aborted) throw error;
 			fail(`${label} auth`, error);
@@ -490,19 +424,15 @@ export async function doctorReport(
 	// CLI spawn or a live model turn. A passing answer means the model resolves and has configured
 	// auth; it is not a connectivity test.
 	if (piInUse) {
-		if (!allowPiBackend || !ctx.modelRegistry) {
-			fail("Pi model catalog", `Pi backend is unavailable outside a live Pi session. Run \`${configCommand}\` to choose Agy, Claude, or Codex.`);
-		} else {
-			try {
-				const { models: piModels, scope, diagnostics } = await listPiModels(ctx, signal);
-				pass("Pi model catalog", `${piModels.length} physical model${piModels.length === 1 ? "" : "s"} selectable · ${scope === "scoped" ? "from enabledModels (scoped)" : "all models with configured auth"}`);
-				for (const diagnostic of diagnostics) lines.push(`- ℹ **Pi scoped models:** ${diagnostic}`);
-			} catch (error) {
-				if (signal.aborted) throw error;
-				fail("Pi model catalog", error);
-			}
+		try {
+			const { models: piModels, scope, diagnostics } = await listPiModels(ctx, signal);
+			pass("Pi model catalog", `${piModels.length} physical model${piModels.length === 1 ? "" : "s"} selectable · ${scope === "scoped" ? "from enabledModels (scoped)" : "all models with configured auth"}`);
+			for (const diagnostic of diagnostics) lines.push(`- ℹ **Pi scoped models:** ${diagnostic}`);
+		} catch (error) {
+			if (signal.aborted) throw error;
+			fail("Pi model catalog", error);
 		}
-	} else if (allowPiBackend) {
+	} else {
 		pass("Pi", "not probed — no feature selects the Pi backend");
 	}
 
@@ -513,24 +443,20 @@ export async function doctorReport(
 			pass("Selected model", `${defaultBackend} \`${settings.model}\``);
 			pass("Reasoning effort", settings.effort === "default" ? "built into the selected model" : settings.effort);
 		} else if (defaultBackend === "pi") {
-			if (!allowPiBackend || !ctx.modelRegistry) {
-				fail("Selected model", `pi \`${settings.model}\` requires a live Pi session. Run \`${configCommand}\` to choose Agy, Claude, or Codex.`);
+			const parts = splitPiModel(settings.model);
+			const physical = parts ? findPiModel(parts.providerId, parts.modelId) : undefined;
+			if (!parts) {
+				fail("Selected model", `\`${settings.model}\` is not a \`<provider>/<id>\` Pi model. Run \`/bro config\` to choose another.`);
+			} else if (!physical) {
+				fail("Selected model", `pi \`${settings.model}\` is unavailable or virtual. Run \`/bro config\` to choose another.`);
 			} else {
-				const parts = splitPiModel(settings.model);
-				const physical = parts ? findPiModel(parts.providerId, parts.modelId) : undefined;
-				if (!parts) {
-					fail("Selected model", `\`${settings.model}\` is not a \`<provider>/<id>\` Pi model. Run \`${configCommand}\` to choose another.`);
-				} else if (!physical) {
-					fail("Selected model", `pi \`${settings.model}\` is unavailable or virtual. Run \`${configCommand}\` to choose another.`);
+				if (!hasPiAuth(physical)) {
+					fail("Selected model", `pi \`${settings.model}\` has no configured auth. Sign in with Pi's /login, then run \`/bro doctor\`.`);
 				} else {
-					if (!hasPiAuth(physical)) {
-						fail("Selected model", `pi \`${settings.model}\` has no configured auth. Sign in with Pi's /login, then run \`${doctorCommand}\`.`);
-					} else {
-						pass("Selected model", `pi \`${settings.model}\``);
-					}
+					pass("Selected model", `pi \`${settings.model}\``);
 				}
-				pass("Reasoning effort", piEffortDetail(physical, settings.effort));
 			}
+			pass("Reasoning effort", piEffortDetail(physical, settings.effort));
 		} else if (models) {
 			const current = resolveCatalogSettings(settings, models);
 			if (!current.family) {
@@ -544,12 +470,12 @@ export async function doctorReport(
 				} else if (effort !== "default" && current.family.efforts.includes(effort as AgyEffort)) {
 					pass("Reasoning effort", effort);
 				} else {
-					fail("Reasoning effort", `\`${effort}\` is unsupported. Run \`${configCommand}\` to choose another.`);
+					fail("Reasoning effort", `\`${effort}\` is unsupported. Run \`/bro config\` to choose another.`);
 				}
 			}
 		}
 
-		for (const capability of checkedCapabilities) {
+		for (const capability of CAPABILITIES) {
 			const label = CAPABILITY_LABELS[capability];
 			const override = capabilityOverride(settings, capability);
 			const backend = capabilityBackend(settings, capability);
@@ -567,22 +493,18 @@ export async function doctorReport(
 				continue;
 			}
 			if (backend === "pi") {
-				if (!allowPiBackend || !ctx.modelRegistry) {
-					fail(label, `\`${pair.model}\` uses Pi backend, unavailable outside Pi. Run \`${configCommand}\` to choose another.`);
-					continue;
-				}
 				const parts = splitPiModel(pair.model);
 				if (!parts) {
-					fail(label, `\`${pair.model}\` is not a \`<provider>/<id>\` Pi model. Run \`${configCommand}\` to fix this.`);
+					fail(label, `\`${pair.model}\` is not a \`<provider>/<id>\` Pi model. Run \`/bro config\` to fix this.`);
 					continue;
 				}
 				const physical = findPiModel(parts.providerId, parts.modelId);
 				if (!physical) {
-					fail(label, `\`${pair.model}\` is unavailable or virtual. Run \`${configCommand}\` to choose a physical model.`);
+					fail(label, `\`${pair.model}\` is unavailable or virtual. Run \`/bro config\` to choose a physical model.`);
 					continue;
 				}
 				if (!hasPiAuth(physical)) {
-					fail(label, `\`${pair.model}\` resolves but has no configured auth. Sign in with Pi's /login, then run \`${doctorCommand}\`.`);
+					fail(label, `\`${pair.model}\` resolves but has no configured auth. Sign in with Pi's /login, then run \`/bro doctor\`.`);
 					continue;
 				}
 				// Scope membership is reported separately from catalog membership: a model can be usable
@@ -620,7 +542,7 @@ export async function doctorReport(
 				? resolved.pair.effort === "default"
 				: resolved.pair.effort !== "default" && resolved.family.efforts.includes(resolved.pair.effort as AgyEffort);
 			if (!effortOk) {
-				fail(label, `\`${resolved.pair.effort}\` is unsupported for \`${resolved.family.id}\`. Run \`${configCommand}\` to fix this.`);
+				fail(label, `\`${resolved.pair.effort}\` is unsupported for \`${resolved.family.id}\`. Run \`/bro config\` to fix this.`);
 				continue;
 			}
 			passCapability(
@@ -634,22 +556,15 @@ export async function doctorReport(
 	// bro_advisor has no on/off preference to compare against -- it is only ever gated by this
 	// host's own tool restrictions, which this reads via pi.getAllTools()/pi.getActiveTools() and
 	// never overrides. Exposed-but-inactive is the one genuine anomaly worth failing on.
-	if (options.advisorCheck) {
-		const res = await options.advisorCheck();
-		if (res.ok) pass("Advisor tool", res.detail);
-		else fail("Advisor tool", res.detail);
-	} else {
-		const advisorExposed = pi.getAllTools().some((tool) => tool.name === ADVISOR_TOOL_NAME);
-		const advisorActive = pi.getActiveTools().includes(ADVISOR_TOOL_NAME);
-		if (advisorExposed && !advisorActive) fail("Advisor tool", "bro_advisor is exposed but not active in this session. Run /reload.");
-		else pass("Advisor tool", advisorExposed ? "bro_advisor is exposed and active" : "bro_advisor is not exposed by this host (tool restriction, or the extension has not finished loading)");
-	}
+	const advisorExposed = pi.getAllTools().some((tool) => tool.name === ADVISOR_TOOL_NAME);
+	const advisorActive = pi.getActiveTools().includes(ADVISOR_TOOL_NAME);
+	if (advisorExposed && !advisorActive) fail("Advisor tool", "bro_advisor is exposed but not active in this session. Run /reload.");
+	else pass("Advisor tool", advisorExposed ? "bro_advisor is exposed and active" : "bro_advisor is not exposed by this host (tool restriction, or the extension has not finished loading)");
 	const sessionSteering = resolveAdvisorState(ctx.sessionManager.getBranch()).steering.trim();
-	pass("Advisor steering (session)", sessionSteering ? `${sessionSteering.length.toLocaleString("en-US")} characters · ${advisorSteerCommand}` : `none — ${advisorSteerCommand} to set for this session`);
+	pass("Advisor steering (session)", sessionSteering ? `${sessionSteering.length.toLocaleString("en-US")} characters · /bro advisor-steer` : "none — /bro advisor-steer to set for this session");
 	try {
 		const durable = await readAdvisorSteering();
-		const steeringPath = advisorSteeringFile();
-		pass("Advisor steering (durable)", durable ? `${durable.length.toLocaleString("en-US")} characters · ${steeringPath}` : `none — ${steeringPath}`);
+		pass("Advisor steering (durable)", durable ? `${durable.length.toLocaleString("en-US")} characters · ${ADVISOR_STEERING_FILE}` : `none — ${ADVISOR_STEERING_FILE}`);
 	} catch (error) {
 		fail("Advisor steering (durable)", error);
 	}
@@ -658,40 +573,23 @@ export async function doctorReport(
 	} else if (settings && capabilityBackend(settings, "advisor") === "codex") {
 		pass("Advisor compatibility", "Codex backend — no Agy version floor applies");
 	} else if (settings && capabilityBackend(settings, "advisor") === "pi") {
-		if (allowPiBackend) {
-			pass("Advisor compatibility", "Pi backend — runs in-process; no Agy version floor or CLI probe applies");
-		} else {
-			fail("Advisor compatibility", `Pi backend is unavailable outside a live Pi session. Run \`${configCommand}\` to choose Agy, Claude, or Codex.`);
-		}
+		pass("Advisor compatibility", "Pi backend — runs in-process; no Agy version floor or CLI probe applies");
 	} else if (agyVersion && advisorAgyCompatible(agyVersion)) pass("Advisor compatibility", ADVISOR_COMPATIBILITY);
 	else if (agyVersion) fail("Advisor compatibility", `installed \`${agyVersion}\`; requires Agy >=1.1.15. Run \`agy update\`.`);
 
 	return `# Bro doctor\n\n${lines.join("\n")}\n\n**${failed ? "Bro needs attention." : "Bro is ready."}**\n\n${
 		failed
-			? options.plain
-				? `Fix the failed items, then run \`${doctorCommand} --plain\` to check again.`
-				: "Fix the failed items, then press **R** to check again."
+			? "Fix the failed items, then press **R** to check again."
 			: "No assistant response was sent and no model turn was run. Version/auth checks do not imply connectivity."
 	}`;
 }
 
-export type BroConfigModalOptions = {
-	allowPiBackend?: boolean;
-	navigation?: ConfigNavigationOptions;
-	doctorOptions?: DoctorReportOptions;
-};
-
 /** Global/Features navigation over the existing settings modal and editor contracts. */
-export async function showBroConfigModal(
-	ctx: ExtensionCommandContext,
-	pi: ExtensionAPI,
-	options: BroConfigModalOptions = {},
-): Promise<void> {
+export async function showBroConfigModal(ctx: ExtensionCommandContext, pi: ExtensionAPI): Promise<void> {
 	if (!hasBroCustomUi(ctx)) {
 		ctx.ui.notify("Use /bro config in Pi's interactive UI.", "warning");
 		return;
 	}
-	const allowPiBackend = options.allowPiBackend ?? true;
 	const navigation: ConfigNavState = {screen:"root"};
 	for (;;) {
 		// Even invalid settings must not prevent access to Doctor. The placeholder is navigation-only:
@@ -706,7 +604,7 @@ export async function showBroConfigModal(
 		try { automatic = await readAutomaticChecks(); }
 		catch (error) { ctx.ui.notify("Overthink automatic setting: " + errorMessage(error), "warning"); }
 		const selected = await openBroOverlay<ConfigNavAction>(
-			ctx, createConfigNavigationModal(navigation, current, automatic, options.navigation), {mouse:true}
+			ctx, createConfigNavigationModal(navigation,current,automatic), {mouse:true}
 		);
 		if (!selected || selected.kind === "close") return;
 		if (selected.kind === "preferences") {
@@ -730,7 +628,7 @@ export async function showBroConfigModal(
 				loadingText:"Checking Bro setup…",
 				retryable:true,
 				retryLabel:"check again",
-				run:async(signal)=>({text:await doctorReport(pi, ctx, signal, options.doctorOptions)}),
+				run:async(signal)=>({text:await doctorReport(pi,ctx,signal)}),
 			});
 			continue;
 		}
@@ -743,23 +641,21 @@ export async function showBroConfigModal(
 			settings = loaded.settings;
 			if (loaded.notice) ctx.ui.notify(loaded.notice, "warning");
 		}
-		catch (error) { ctx.ui.notify(withDoctor(error, options.doctorOptions?.doctorCommand),"error"); continue; }
+		catch (error) { ctx.ui.notify(withDoctor(error),"error"); continue; }
 		let families:AgyModelFamily[]=[];
-		try { families=await listAgyModels(pi, undefined, options.doctorOptions?.doctorCommand); }
+		try { families=await listAgyModels(pi); }
 		catch { ctx.ui.notify("Agy catalog unavailable — other backends remain configurable.","warning"); }
 		let piModels:PiModelChoice[]=[];
-		if (allowPiBackend && ctx.modelRegistry) {
-			try {
-				const catalog=await listPiModels(ctx);
-				piModels=catalog.models;
-				for(const diagnostic of catalog.diagnostics) ctx.ui.notify("Pi scoped models: "+diagnostic,"warning");
-			} catch(error) { ctx.ui.notify("Pi catalog unavailable: "+errorMessage(error),"warning"); }
-		}
+		try {
+			const catalog=await listPiModels(ctx);
+			piModels=catalog.models;
+			for(const diagnostic of catalog.diagnostics) ctx.ui.notify("Pi scoped models: "+diagnostic,"warning");
+		} catch(error) { ctx.ui.notify("Pi catalog unavailable: "+errorMessage(error),"warning"); }
 		let codexModels:CodexModelChoice[]=[];
 		try { codexModels=await listCodexModels(); }
 		catch(error) { ctx.ui.notify("Codex catalog unavailable: "+errorMessage(error),"warning"); }
 		await openBroOverlay<void>(
-			ctx,createConfigModal(settings,families,writeSettings,piModels,selected.page,codexModels,{ allowPiBackend }),{mouse:true}
+			ctx,createConfigModal(settings,families,writeSettings,piModels,selected.page,codexModels),{mouse:true}
 		);
 	}
 }

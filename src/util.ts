@@ -6,11 +6,9 @@ export function errorMessage(error: unknown): string {
 	return error instanceof Error ? error.message : String(error);
 }
 
-export function withDoctor(error: unknown, doctorCommand = "/bro doctor"): string {
+export function withDoctor(error: unknown): string {
 	const message = errorMessage(error);
-	return message.includes(doctorCommand) || message.includes("/bro doctor")
-		? message
-		: `${message}\n\nRun \`${doctorCommand}\` for setup help.`;
+	return message.includes("/bro doctor") ? message : `${message}\n\nRun \`/bro doctor\` for setup help.`;
 }
 
 export function fileError(path: string, error: unknown): Error {

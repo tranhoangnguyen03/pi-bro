@@ -5,7 +5,7 @@
  * expanded editor text, including its normal tab/line-ending conversion.
  */
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { copyBroText, getBroMarkdownTheme, getBroSelectListTheme } from "./ui-host.ts";
+import { copyToClipboard, getMarkdownTheme, getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import { Editor, Markdown, matchesKey, wrapTextWithAnsi, type Component, type EditorTheme, type TUI } from "@earendil-works/pi-tui";
 import { broOverlayArea, delegateMouse, formatNotice, modalHeight, openBroOverlay, renderFrame, Scroller, type Area, type Theme, type TuiLike } from "./modal-kit.ts";
 import { hasBroCustomUi, type BroMouseEvent, type BroMouseResult } from "./ui-capabilities.ts";
@@ -35,7 +35,7 @@ export class CopyModal implements Component {
   private editorArea: Area = { top: 0, left: 0, width: 0, height: 0 };
   private modalArea: Area | undefined;
 
-  constructor(tui: TUI, theme: Theme, markdown: string, onClose: () => void, copyText: CopyText = copyBroText) {
+  constructor(tui: TUI, theme: Theme, markdown: string, onClose: () => void, copyText: CopyText = copyToClipboard) {
     this.tui = tui;
     this.theme = theme;
     this.original = markdown;
@@ -43,7 +43,7 @@ export class CopyModal implements Component {
     this.copyText = copyText;
     const editorTheme: EditorTheme = {
       borderColor: (value: string) => theme.fg("border", value),
-      selectList: getBroSelectListTheme(),
+      selectList: getSelectListTheme(),
     };
     this.editor = new Editor(tui, editorTheme);
     this.editor.focused = true;
@@ -54,7 +54,7 @@ export class CopyModal implements Component {
       this.notice = "";
       this.tui.requestRender();
     };
-    this.preview = new Markdown("", 0, 0, getBroMarkdownTheme());
+    this.preview = new Markdown("", 0, 0, getMarkdownTheme());
     this.scroller = new Scroller(() => this.tui.requestRender());
   }
 

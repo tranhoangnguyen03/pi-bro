@@ -2,6 +2,12 @@
 
 All notable changes to pi-bro are documented here.
 
+## [0.43.0] - 2026-12-10
+
+### Removed
+
+- Removed the Antigravity (`agy-bro`) standalone CLI, bundled Antigravity plugin (`plugins/antigravity/`), build/artifact scripts, and Antigravity integration docs (reverts #216).
+
 ## [0.42.0] - 2026-12-10
 
 ### Highlights

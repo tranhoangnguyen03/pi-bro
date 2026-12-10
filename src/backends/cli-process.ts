@@ -46,23 +46,6 @@ type Attempt = {
 
 export const DEFAULT_KILL_ESCALATION_MS = 5_000;
 
-const PRESERVED_ANTIGRAVITY_ENV = new Set([
-	"ANTIGRAVITY_APP_DATA_DIR",
-	"ANTIGRAVITY_CONFIG_REL_DIR",
-]);
-
-/** Strip Antigravity/Orca host-session/IPC vars so child CLIs stay isolated while keeping user auth/config overrides, and mark as an internal Bro child. */
-export function cleanChildEnv(baseEnv: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
-	const env: NodeJS.ProcessEnv = { ...baseEnv };
-	for (const key of Object.keys(env)) {
-		if (key.startsWith("ORCA_") || (key.startsWith("ANTIGRAVITY_") && !PRESERVED_ANTIGRAVITY_ENV.has(key))) {
-			delete env[key];
-		}
-	}
-	env.BRO_INTERNAL_CHILD = "1";
-	return env;
-}
-
 // CLI adapters own their protocols; this shared runner owns process setup, diagnostics, and lifecycle.
 export function startCliAttempt(
 	command: string,
@@ -72,12 +55,7 @@ export function startCliAttempt(
 	deadlineMs: number,
 	killEscalationMs: number,
 ) {
-	const child = spawn(command, args, {
-		...options,
-		env: cleanChildEnv(options.env ?? process.env),
-		windowsHide: true,
-		detached: process.platform !== "win32",
-	});
+	const child = spawn(command, args, { ...options, windowsHide: true, detached: process.platform !== "win32" });
 	const attempt = beginAttempt(child, signal, deadlineMs, killEscalationMs);
 	const diagnostics: { stderr: string; processError?: Error } = { stderr: "" };
 	child.stderr?.setEncoding("utf8");

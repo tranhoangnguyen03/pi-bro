@@ -6,7 +6,7 @@ import {
 	visibleWidth,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import { getBroMarkdownTheme } from "./ui-host.ts";
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import {
 	findingText,
 	guideEvidence,
@@ -88,7 +88,7 @@ export class ReviewModal {
 	evidence = new Map<string, string>();
 	evidenceErrors = new Map<string, string>();
 	private input = new Input();
-	private markdown = new Markdown("", 0, 0, getBroMarkdownTheme());
+	private markdown = new Markdown("", 0, 0, getMarkdownTheme());
 	private focus: "contents" | "body" | "actions" | "input";
 	private action = 0;
 	private maxOffset = 0;

@@ -22,7 +22,7 @@ test('site scan reports missing pages and anchors without a network call',async(
  const write=async(path,text)=>{await mkdir(dirname(join(root,path)),{recursive:true});await writeFile(join(root,path),text);};
  try{
   for(const name of ['CONTRIBUTING.md','SECURITY.md','docs/user-guide.md'])await write(name,'# Hello\n');
-  await write('package.json',JSON.stringify({files:['docs/README.md','docs/getting-started.md','docs/user-guide.md','docs/feature-map.md','docs/examples.md','docs/antigravity.md','docs/features','docs/reference']}));
+  await write('package.json',JSON.stringify({files:['docs/README.md','docs/getting-started.md','docs/user-guide.md','docs/feature-map.md','docs/examples.md','docs/features','docs/reference']}));
   await write('docs/features/new/guide.md','# Guide\n[broken](missing.md)\n');
   await write('docs/plans/old.md','No heading. [broken](ignored.md)\n');
   await write('src/bro.ts','const COMMANDS = [{ value: "btw" }];');

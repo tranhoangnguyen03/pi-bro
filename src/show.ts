@@ -71,7 +71,7 @@ export function captureShowTranscript(ctx: ExtensionCommandContext, turnsRequest
 		if (entry.type !== "message") continue;
 		const message = entry.message as { role?: string; stopReason?: string };
 		// Aborted assistant text is a half-written claim, not a report.
-		if (message.role === "assistant" && (message.stopReason === "abort" || message.stopReason === "aborted")) continue;
+		if (message.role === "assistant" && message.stopReason === "abort") continue;
 		const entries = showEntriesForMessage(message);
 		// A user message always marks a turn boundary even when it has no
 		// capturable text (image-only, whitespace-only): the turn must still
@@ -365,13 +365,7 @@ function escapeJsonForScript(value: unknown): string {
 }
 
 async function vendoredMermaid(): Promise<string> {
-	let library: string;
-	try {
-		library = await readFile(new URL("./vendor/mermaid.min.js", import.meta.url), "utf8");
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-		library = await readFile(new URL("../src/vendor/mermaid.min.js", import.meta.url), "utf8");
-	}
+	const library = await readFile(new URL("./vendor/mermaid.min.js", import.meta.url), "utf8");
 	// Inlined in <script>: "<!--" or "<script" would change how HTML parses the element. Every
 	// occurrence sits inside a JS string or regex literal, where \x3C is the same character.
 	return library.replace(/<(?=!--|\/?script)/gi, "\\x3C");

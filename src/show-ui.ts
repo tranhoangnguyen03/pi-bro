@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { copyBroText } from "./ui-host.ts";
+import { copyToClipboard } from "@earendil-works/pi-coding-agent";
 import { matchesKey } from "@earendil-works/pi-tui";
 import { ComposerModal } from "./composer-modal.ts";
 import { openBroOverlay, startProgressClock } from "./modal-kit.ts";
@@ -271,7 +271,7 @@ export async function openShowModal(
 				modal.setNotice("Nothing to copy yet.", "warning");
 				return;
 			}
-			void copyBroText(content)
+			void copyToClipboard(content)
 				.then(() => {
 					if (!closed) modal.setNotice("Copied summary and views.", "success");
 				})

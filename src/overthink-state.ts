@@ -4,9 +4,7 @@ import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { join } from "node:path";
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import type { Message } from "@earendil-works/pi-ai";
-import type { SessionEntry } from "@earendil-works/pi-coding-agent";
-import { convertToLlm } from "./convert-llm.ts";
-import { getStateDir } from "./paths.ts";
+import { convertToLlm, getAgentDir, type ExtensionAPI, type SessionEntry } from "@earendil-works/pi-coding-agent";
 import { isRecord } from "./util.ts";
 
 export const OVERTHINK_ENTRY = "bro-overthink";
@@ -335,12 +333,12 @@ export function shouldRunAutomaticOverthink(global: OverthinkGlobal, session: Ov
   return true;
 }
 
-export function globalOverthinkFile(dir = getStateDir()): string {
+export function globalOverthinkFile(dir = getAgentDir()): string {
   return join(dir, OVERTHINK_DEFAULTS_FILE);
 }
 
 /** Only an explicitly saved true enables automatic requests; a legacy empty global question list stays off for inheriting sessions until explicitly re-enabled. */
-export async function readGlobalOverthink(dir = getStateDir()): Promise<OverthinkGlobal> {
+export async function readGlobalOverthink(dir = getAgentDir()): Promise<OverthinkGlobal> {
   const file = globalOverthinkFile(dir);
   let info;
   try { info = await lstat(file); }
@@ -377,12 +375,12 @@ export async function readGlobalOverthink(dir = getStateDir()): Promise<Overthin
   };
 }
 
-export async function readAutomaticChecks(dir = getStateDir()): Promise<boolean> {
+export async function readAutomaticChecks(dir = getAgentDir()): Promise<boolean> {
   return (await readGlobalOverthink(dir)).automatic;
 }
 
 /** Toggling Automatic checks preserves any legacy saved question list verbatim while clearing the legacy global empty-list opt-out when turned on. */
-export async function writeAutomaticChecks(automatic: boolean, dir = getStateDir()): Promise<void> {
+export async function writeAutomaticChecks(automatic: boolean, dir = getAgentDir()): Promise<void> {
   if (typeof automatic !== "boolean") throw new Error("Automatic checks must be on or off.");
   const previous = await readGlobalOverthink(dir);
   await mkdir(dir, { recursive: true });
@@ -408,13 +406,11 @@ export async function writeAutomaticChecks(automatic: boolean, dir = getStateDir
   } finally { await rm(temp, { force: true }).catch(() => undefined); }
 }
 
-type EntryAppender = { appendEntry(type: string, data: unknown): void };
-
-export function saveOverthinkNote(pi: EntryAppender, note: OverthinkNote): void {
+export function saveOverthinkNote(pi: ExtensionAPI, note: OverthinkNote): void {
   pi.appendEntry(OVERTHINK_ENTRY, { version: 1, kind: "note", ...note });
 }
 
-export function saveOverthinkFailure(pi: EntryAppender, failure: OverthinkFailure): void {
+export function saveOverthinkFailure(pi: ExtensionAPI, failure: OverthinkFailure): void {
   pi.appendEntry(OVERTHINK_ENTRY, {
     version: 1,
     kind: "error",
@@ -423,7 +419,7 @@ export function saveOverthinkFailure(pi: EntryAppender, failure: OverthinkFailur
   });
 }
 
-export function allowBranchAutomaticChecks(pi: EntryAppender): void {
+export function allowBranchAutomaticChecks(pi: ExtensionAPI): void {
   pi.appendEntry(OVERTHINK_ENTRY, { version: 1, kind: "branch-auto", allowed: true });
 }
 
@@ -498,7 +494,7 @@ export function buildOverthinkReviewContext(projection: OverthinkProjectionLike)
     : projection.messages.map(agentMsg => ({ agentMsg }));
 
   for (const { sourceEntry, agentMsg } of pairs) {
-    const converted = convertToLlm<Message>([agentMsg as unknown as Record<string, unknown>]);
+    const converted = convertToLlm([agentMsg]);
     for (const llmMsg of converted) {
       messages.push(llmMsg);
       if (llmMsg.role === "system") continue;
