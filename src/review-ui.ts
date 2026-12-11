@@ -2,10 +2,12 @@ import {
 	matchesKey,
 	wrapTextWithAnsi,
 } from "@earendil-works/pi-tui";
-import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import {
+	copyToClipboard,
+	getAgentDir,
+	type ExtensionCommandContext,
+} from "@earendil-works/pi-coding-agent";
 import { join } from "node:path";
-import { getStateDir } from "./paths.ts";
-import { copyBroText } from "./ui-host.ts";
 import { execute, reviewBackendNotice } from "./backend.ts";
 import { capabilityBackend, readSettings, selectionForCapability } from "./settings.ts";
 import {
@@ -112,7 +114,7 @@ export async function openGuidedReview(
 		ctx.ui.notify("Guided Review requires local Pi interactive mode.", "warning");
 		return;
 	}
-	const root = join(getStateDir(), "bro-reviews");
+	const root = join(getAgentDir(), "bro-reviews");
 
 	if (value === "delete" || value.startsWith("delete ")) {
 		const requested = value.slice("delete".length).trim();
@@ -580,7 +582,7 @@ export async function openGuidedReview(
 						tui.requestRender();
 					},
 					copy(text) {
-						void copyBroText(text)
+						void copyToClipboard(text)
 							.then(() => {
 								panel.notice = "Finding copied to clipboard. Nothing submitted.";
 							})

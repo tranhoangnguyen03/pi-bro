@@ -1,6 +1,6 @@
 # Diagnostics and troubleshooting
 
-[Docs home](../README.md) · [All commands](commands.md) · [Safety and permissions](data-and-permissions.md) · [Antigravity CLI](../antigravity.md)
+[Docs home](../README.md) · [All commands](commands.md) · [Safety and permissions](data-and-permissions.md)
 
 ## Check your setup
 

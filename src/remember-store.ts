@@ -2,7 +2,7 @@
 import { randomUUID } from "node:crypto";
 import { open, lstat, mkdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
-import { getSharedDir } from "./paths.ts";
+import { getAgentDir } from "@earendil-works/pi-coding-agent";
 
 export type MemoryEntry = {
   id: string;
@@ -23,7 +23,7 @@ export const MEMORY_FILENAME = "bro-memories.json";
 export const MAX_MEMORY_ENTRIES = 300;
 const MAX_FILE_BYTES = 1_048_576;
 const emptyStore = (): MemoryStore => ({ version: 1, revision: 0, entries: [] });
-const memoryPath = (dir = getSharedDir()) => join(dir, MEMORY_FILENAME);
+const memoryPath = (dir = getAgentDir()) => join(dir, MEMORY_FILENAME);
 const isObj = (x: unknown): x is Record<string, unknown> => Boolean(x) && typeof x === "object" && !Array.isArray(x);
 const validText = (x: unknown, max: number): x is string => typeof x === "string" && x.trim().length > 0 && x.length <= max;
 
@@ -62,7 +62,7 @@ export function validateStore(raw: unknown): MemoryStore {
   return { version: 1, revision: raw.revision as number, entries };
 }
 
-export async function readMemoryStore(dir = getSharedDir()): Promise<MemoryStore> {
+export async function readMemoryStore(dir = getAgentDir()): Promise<MemoryStore> {
   const path = memoryPath(dir);
   let info;
   try { info = await lstat(path); }
@@ -110,7 +110,7 @@ export type MemoryChange =
   | { kind: "delete"; id: string };
 
 /** Revision check prevents stale UI sessions overwriting concurrent edits. */
-export async function changeMemory(change: MemoryChange, expectedRevision: number, dir = getSharedDir()): Promise<MemoryStore> {
+export async function changeMemory(change: MemoryChange, expectedRevision: number, dir = getAgentDir()): Promise<MemoryStore> {
   return withLock(dir, async () => {
     const store = await readMemoryStore(dir);
     if (store.revision !== expectedRevision)

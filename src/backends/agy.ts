@@ -5,15 +5,11 @@ import { withDoctor } from "../util.ts";
 import { finishCliAttempt, startCliAttempt, stoppedCliOutcome } from "./cli-process.ts";
 import { AGY_EFFORTS, btwToolName, type AgySelection, type BackendOnProgress, type BackendOutcome, type BackendRequest } from "./contract.ts";
 
-export function agyFailureMessage(
-	action: string,
-	result: { code: number; killed: boolean; stderr: string },
-	doctorCommand = "/bro doctor",
-): string {
-	if (result.killed) return `Agy timed out while trying to ${action}. Run \`${doctorCommand}\` for setup help.`;
+export function agyFailureMessage(action: string, result: { code: number; killed: boolean; stderr: string }): string {
+	if (result.killed) return `Agy timed out while trying to ${action}. Run \`/bro doctor\` for setup help.`;
 	const detail = result.stderr.trim();
-	if (detail) return `Agy could not ${action}: ${detail}\n\nRun \`${doctorCommand}\` for setup help.`;
-	return `Agy could not ${action}. Make sure Agy is installed and signed in, then run \`${doctorCommand}\`.`;
+	if (detail) return `Agy could not ${action}: ${detail}\n\nRun \`/bro doctor\` for setup help.`;
+	return `Agy could not ${action}. Make sure Agy is installed and signed in, then run \`/bro doctor\`.`;
 }
 
 // Strips an effort suffix from a stored model id and separates it back into a plain

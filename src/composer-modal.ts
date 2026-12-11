@@ -1,5 +1,5 @@
 import { stripVTControlCharacters } from "node:util";
-import { getBroMarkdownTheme } from "./ui-host.ts";
+import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
 import { Input, Markdown, matchesKey, wrapTextWithAnsi, type Focusable } from "@earendil-works/pi-tui";
 import { BRO_OVERLAY, broOverlayArea, formatNotice, modalHeight, renderFrame, runningHint, Scroller, type Area, type NoticeTone, type Theme, type TuiLike } from "./modal-kit.ts";
 import type { BroMouseEvent, BroMouseResult } from "./ui-capabilities.ts";
@@ -14,7 +14,7 @@ function runningSpinner(progressText: string): { frame: string; elapsed: string 
 
 export class ComposerModal implements Focusable {
 	private _focused = false;
-	private readonly markdown = new Markdown("", 0, 0, getBroMarkdownTheme());
+	private readonly markdown = new Markdown("", 0, 0, getMarkdownTheme());
 	private readonly input = new Input();
 	private noticeText = "";
 	private noticeTone: NoticeTone = "info";

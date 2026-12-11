@@ -74,4 +74,3 @@ presence, and backend compatibility (for Agy, a minimum CLI version with an
   details); the advisor's complete answer follows unchanged.
 - **Model/effort**: resolved the same way as explain/show/btw, through
   `/bro config` (shared default or per-capability override).
-- **Antigravity MCP plugin**: `bro_advisor` is also exposed to Antigravity via the `pi-bro` MCP plugin using host-bound session transcripts (without host system instructions or active tool lists); see the [Antigravity guide](../antigravity.md).

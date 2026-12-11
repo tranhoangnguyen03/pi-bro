@@ -9,7 +9,7 @@ import {
 	wrapTextWithAnsi,
 	truncateToWidth,
 } from "@earendil-works/pi-tui";
-import { getBroSelectListTheme, getBroSettingsListTheme } from "./ui-host.ts";
+import { getSelectListTheme, getSettingsListTheme } from "@earendil-works/pi-coding-agent";
 import {
 	type AgyModelFamily,
 	type BackendName,
@@ -68,10 +68,7 @@ export function createConfigModal(
 	piModels: PiModelChoice[] = [],
 	page: ConfigSettingsPage | "all" = "all",
 	codexModels: CodexModelChoice[] = [],
-	options: { allowPiBackend?: boolean } = {},
 ): (tui: TuiLike, theme: Theme, keybindings: unknown, done: (value?: void) => void) => Component & { dispose?(): void } {
-	const allowPiBackend = options.allowPiBackend ?? true;
-	const backendChoices = allowPiBackend ? BACKEND_CHOICES : BACKEND_CHOICES.filter((choice) => choice.value !== "pi");
 	return (tui, theme, _keybindings, done) => {
 		// Size the host list once, then stop interaction if a later resize cannot show the whole
 		// component. SettingsList has no public resize API; clipping it would hide selection/actions.
@@ -108,7 +105,7 @@ export function createConfigModal(
 				: (settings.backend ?? "agy");
 			const backendOptions: SelectItem[] = [
 				...(capability ? [{ value: "__default__", label: `Default (${defaultResolved.family?.label ?? settings.model})` }] : []),
-				...backendChoices.map((choice) => ({
+				...BACKEND_CHOICES.map((choice) => ({
 					value: `${BACKEND_SENTINEL}${choice.value}`,
 					label: choice.label,
 				})),
@@ -146,7 +143,7 @@ export function createConfigModal(
 			const currentModelPicker = (): SelectList => {
 				if (!modelSelectList) {
 					const items = chosenBackend ? buildModelOptions(chosenBackend) : [];
-					modelSelectList = new SelectList(items, Math.min(items.length, 8, listRows), getBroSelectListTheme());
+					modelSelectList = new SelectList(items, Math.min(items.length, 8, listRows), getSelectListTheme());
 					// Pi's list row shows the bare "<provider>/<id>" while the option value carries the transport
 					// prefix, so also try the prefixed form when matching the current selection.
 					const prefix = chosenBackend && chosenBackend !== "agy" ? EXTERNAL_BACKENDS[chosenBackend].prefix : "";
@@ -171,7 +168,7 @@ export function createConfigModal(
 				return modelSelectList;
 			};
 
-			const picker = new SelectList(backendOptions, Math.min(backendOptions.length, 8, listRows), getBroSelectListTheme());
+			const picker = new SelectList(backendOptions, Math.min(backendOptions.length, 8, listRows), getSelectListTheme());
 			picker.setSelectedIndex(Math.max(0, backendIndex));
 			picker.onSelect = (item) => {
 				const value = item.value;
@@ -430,7 +427,7 @@ export function createConfigModal(
 			close();
 		};
 
-		const settingsList = new SettingsList(items, Math.min(items.length, listRows), getBroSettingsListTheme(), onChange, requestClose);
+		const settingsList = new SettingsList(items, Math.min(items.length, listRows), getSettingsListTheme(), onChange, requestClose);
 		return {
 			render: (width: number) => {
 				listArea = { top: 0, left: 0, width: 0, height: 0 };

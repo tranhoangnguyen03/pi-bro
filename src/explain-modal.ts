@@ -1,8 +1,6 @@
-import { randomUUID } from "node:crypto";
-import { lstat, mkdir, realpath, rename, rm, writeFile } from "node:fs/promises";
-import { dirname } from "node:path";
+import { rm, writeFile } from "node:fs/promises";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import { copyBroText, getBroMarkdownTheme, getBroSelectListTheme } from "./ui-host.ts";
+import { copyToClipboard, getMarkdownTheme, getSelectListTheme } from "@earendil-works/pi-coding-agent";
 import {
 	Editor,
 	Markdown,
@@ -13,7 +11,7 @@ import {
 	type Focusable,
 	type TUI,
 } from "@earendil-works/pi-tui";
-import { ADVISOR_STEERING_ENTRY, advisorSteeringFile, resolveAdvisorState } from "./advisor-core.ts";
+import { ADVISOR_STEERING_ENTRY, ADVISOR_STEERING_FILE, resolveAdvisorState } from "./advisor.ts";
 import { runBackendText } from "./backend.ts";
 import {
 	type BroMode,
@@ -88,9 +86,9 @@ export type TextEditorModalOptions = {
 export function createTextEditorModal(
 	options: TextEditorModalOptions,
 ): (tui: TUI, theme: Theme, keybindings: unknown, done: (value?: void) => void) => Component & { dispose?(): void } {
-	const { onSave, onClear, validate, copy = copyBroText } = options;
+	const { onSave, onClear, validate, copy = copyToClipboard } = options;
 	return (tui, theme, _keybindings, done) => {
-		const editorTheme: EditorTheme = { borderColor: (s: string) => theme.fg("border", s), selectList: getBroSelectListTheme() };
+		const editorTheme: EditorTheme = { borderColor: (s: string) => theme.fg("border", s), selectList: getSelectListTheme() };
 		const editor = new Editor(tui, editorTheme);
 		editor.focused = true;
 		editor.setText(options.initialText);
@@ -270,12 +268,12 @@ export function createAdvisorSteerModal(
 	initialText: string,
 	onSave: (text: string) => void,
 	onClear: () => void,
-	copy: (text: string) => Promise<void> = copyBroText,
+	copy: (text: string) => Promise<void> = copyToClipboard,
 ): ReturnType<typeof createTextEditorModal> {
 	return createTextEditorModal({
 		title: "Bro · advisor steer",
 		privacy: "Never sent to the main model.",
-		subtitle: `Session-specific steering brief for the advisor (takes precedence over ${advisorSteeringFile()}).`,
+		subtitle: `Session-specific steering brief for the advisor (takes precedence over ${ADVISOR_STEERING_FILE}).`,
 		initialText,
 		onSave,
 		onClear,
@@ -312,29 +310,6 @@ export function createPreferencesModal(
 	});
 }
 
-async function writePreferencesAtomic(file: string, content: string): Promise<void> {
-	await mkdir(dirname(file), { recursive: true });
-	let target = file;
-	let exists = false;
-	try {
-		await lstat(file);
-		exists = true;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-	}
-	if (exists) {
-		target = await realpath(file);
-	}
-	const tmp = `${target}.${randomUUID()}.tmp`;
-	try {
-		await writeFile(tmp, content, { encoding: "utf8", mode: 0o600, flush: true });
-		await rename(tmp, target);
-	} catch (error) {
-		await rm(tmp, { force: true }).catch(() => {});
-		throw error;
-	}
-}
-
 export async function showPreferencesModal(ctx: ExtensionCommandContext): Promise<void> {
 	const file = preferencesFile();
 	if (!hasBroCustomUi(ctx)) {
@@ -353,7 +328,7 @@ export async function showPreferencesModal(ctx: ExtensionCommandContext): Promis
 		ctx,
 		createPreferencesModal(loaded, {
 			// ponytail: last writer wins against external edits while the editor is open, like writeSettings.
-			save: (text) => queuePreferencesWrite(() => writePreferencesAtomic(preferencesFile(), `${text.trim()}\n`)),
+			save: (text) => queuePreferencesWrite(() => writeFile(preferencesFile(), `${text.trim()}\n`, "utf8")),
 			clear: () => queuePreferencesWrite(() => rm(preferencesFile(), { force: true })),
 		}),
 	);
@@ -469,7 +444,7 @@ Run any workflow directly. Copied text does not enter Pi until you paste and sub
 ${settingsSummary}
 - **Preferences:** ${preferences} — \`/bro preferences\`
 
-Saved in \`${settingsFile()}\`, \`${preferencesFile()}\`, and \`${advisorSteeringFile()}\`.
+Saved in \`${settingsFile()}\`, \`${preferencesFile()}\`, and \`${ADVISOR_STEERING_FILE}\`.
 
 ## Explanation modes
 
@@ -498,7 +473,7 @@ Bro sends the captured source (or, for the advisor, the executor's instructions,
 // The overlay framing pattern is adapted from pi-btw (MIT); see THIRD_PARTY_NOTICES.md.
 export class BroModal implements Focusable {
 	focused = false;
-	private readonly markdown = new Markdown("", 0, 0, getBroMarkdownTheme());
+	private readonly markdown = new Markdown("", 0, 0, getMarkdownTheme());
 	private kind: ModalKind = "loading";
 	private rawText = "";
 	private modelLabel = "";
@@ -653,7 +628,7 @@ export class BroModal implements Focusable {
 		if (this.scroller.handleKey(data, this.rawArea)) return;
 
 		if ((matchesKey(data, "c") || matchesKey(data, "shift+c")) && this.copyable && this.rawText) {
-			void copyBroText(this.rawText)
+			void copyToClipboard(this.rawText)
 				.then(() => {
 					this.setNotice("Copied", "success");
 				})
